@@ -41,22 +41,39 @@ export async function POST(
       );
     }
 
-    const crewSize: number = body.crewSize ?? 20;
-    const permitWeeks: number | undefined = body.permitWeeks ?? undefined;
+    // Persisted on the project, with the request body as an override for
+    // one-off what-ifs. The other way round meant a regenerate with no body
+    // silently reset the project to one crew on library defaults.
+    const crewSize: number = body.crewSize ?? project.crewSize;
+    const permitWeeks: number | undefined =
+      body.permitWeeks ?? project.permitWeeks ?? undefined;
     const productivityRates: ProductivityRates =
-      body.productivityRates ?? DEFAULT_PRODUCTIVITY;
+      body.productivityRates ??
+      (project.productivityOverrides as ProductivityRates | null) ??
+      DEFAULT_PRODUCTIVITY;
 
     const holidays = await db.publicHoliday.findMany({
       where: { projectId: project.id },
     });
 
-    // Separate blocks drive facade quantity: eleven small buildings have far
-    // more external wall than one block of the same total area.
+    // Separate blocks drive facade quantity — eleven small buildings have far
+    // more external wall than one block of the same total area — and govern
+    // how many times a structural cycle has to repeat, because a gang pours
+    // one building at a time.
+    //
+    // This was read from a count of Building rows, and nothing in the product
+    // ever creates those rows, so every project resolved to a single building
+    // however many it actually had. It is now a field on the project, with
+    // the Building count kept only as a fallback for a project that predates
+    // the column and really does have building records.
     const buildingCount = await db.building.count({
       where: { projectId: project.id },
     });
-    const numberOfBuildings = body.numberOfBuildings ?? Math.max(buildingCount, 1);
-    const crews: number = body.crews ?? 1;
+    const numberOfBuildings =
+      body.numberOfBuildings ??
+      Math.max(project.numberOfBuildings, buildingCount, 1);
+
+    const crews: number = body.crews ?? project.crewsPerTrade;
 
     // When a target date is set, default to fitting the schedule inside it by
     // resourcing the work rather than reporting an overrun. Durations are never

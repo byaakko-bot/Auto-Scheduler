@@ -52,17 +52,23 @@ export async function POST(req: Request) {
         numberOfFloors: input.numberOfFloors,
         numberOfUnits: input.numberOfUnits ?? null,
         numberOfBasements: input.numberOfBasements ?? 0,
+        numberOfBuildings: input.numberOfBuildings ?? 1,
         startDate,
         targetEndDate,
         workingDaysPerWeek: input.workingDaysPerWeek,
         workingHoursPerDay: input.workingHoursPerDay,
         currency: input.currency,
         status: "PLANNING",
+        // Resourcing, on the project itself. These were accepted by the
+        // validator and then dropped, which is why a regenerated schedule
+        // reverted to one crew on library defaults.
+        crewSize: input.crewSize,
+        crewsPerTrade: input.crewsPerTrade,
+        permitWeeks: input.permitWeeks ?? null,
+        productivityOverrides: input.productivityRates ?? undefined,
       },
     });
 
-    // Persist crew size + productivity on a lightweight resource record so the
-    // schedule generator can read them back later if needed.
     await db.resource.create({
       data: {
         projectId: project.id,

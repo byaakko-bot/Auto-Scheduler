@@ -32,6 +32,10 @@ export default async function ProjectSettingsPage({
           numberOfFloors: project.numberOfFloors,
           numberOfUnits: project.numberOfUnits ?? 0,
           numberOfBasements: project.numberOfBasements,
+          numberOfBuildings: project.numberOfBuildings,
+          crewSize: project.crewSize,
+          crewsPerTrade: project.crewsPerTrade,
+          permitWeeks: project.permitWeeks ?? 0,
           startDate: project.startDate.toISOString().slice(0, 10),
           targetEndDate: project.targetEndDate
             ? project.targetEndDate.toISOString().slice(0, 10)

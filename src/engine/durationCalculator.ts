@@ -1,7 +1,10 @@
 import { bindingFor } from "./activityRates";
 import {
   BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL,
+  CALENDAR_DAY_PERIODS,
+  CALENDAR_PERIOD_LABELS,
   DEFAULT_PERMIT_WEEKS,
+  calendarDaysToWorkingDays,
   calendarWeeksToWorkingDays,
   workingDaysInWeek,
 } from "./assumptions";
@@ -9,6 +12,8 @@ import {
   METHOD_MODIFIERS,
   STRUCTURE_CYCLE_DAYS_PER_FLOOR,
   cycleFloorDays,
+  cycleSequences,
+  type CycleGeometry,
 } from "./constants";
 import { buildRateLookup, durationFor } from "./productivity";
 import { takeoff } from "./quantities";
@@ -71,17 +76,17 @@ function computeDuration(
         workingDaysInWeek(inputs)
       );
 
+    // Same reasoning as the planning consent above: a review clock and a
+    // supplier's order book both run on calendar days, so the stated period is
+    // converted through the working week rather than taken as site days.
     case "BUILDING_PERMIT":
-      return 21;
-
     case "PROCUREMENT_STRUCTURE":
-      return 28;
-
     case "PROCUREMENT_MEP":
-      return 45;
-
     case "PROCUREMENT_WINDOWS":
-      return 56;
+      return calendarDaysToWorkingDays(
+        CALENDAR_DAY_PERIODS[formula],
+        workingDaysInWeek(inputs)
+      );
 
     case "SITE_SETUP":
       return 7;
@@ -269,21 +274,34 @@ function cycleBasis(
   cycleFloor: number,
   rateDrivenDays: number
 ): string {
+  const geometry = cycleGeometryOf(inputs);
+  const sequences = cycleSequences(geometry);
+  const buildings = Math.max(geometry.numberOfBuildings, 1);
+
+  // Only worth saying when there is more than one building: "x 1 building in
+  // sequence" is noise on a single block.
+  const inSequence =
+    buildings > 1
+      ? ` x ${sequences} of ${buildings} building(s) in sequence ` +
+        `(${Math.min(buildings, geometry.crews)} at a time on ${geometry.crews} crew(s))`
+      : "";
+
   if (activityCode === "F2") {
     return (
       `${inputs.numberOfBasements} basement level(s) x ` +
-      `${BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL} day reinforced-concrete lift cycle = ` +
-      `${cycleFloor} working days. Cycle-governed: the walling rate alone would ` +
-      `give ${rateDrivenDays} days, but each lift must cure before the formwork ` +
-      `is struck and the next is set, and crews cannot compress curing.`
+      `${BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL} day reinforced-concrete lift cycle` +
+      `${inSequence} = ${cycleFloor} working days. Cycle-governed: the walling ` +
+      `rate alone would give ${rateDrivenDays} days, but each lift must cure ` +
+      `before the formwork is struck and the next is set, and crews cannot ` +
+      `compress curing.`
     );
   }
   return (
     `${inputs.numberOfFloors} floor(s) x ` +
     `${STRUCTURE_CYCLE_DAYS_PER_FLOOR[inputs.constructionMethod]} day structural ` +
-    `cycle = ${cycleFloor} working days. Cycle-governed: the pour rate alone ` +
-    `would give ${rateDrivenDays} days, but each floor must cure before ` +
-    `the next can start, and crews cannot compress curing.`
+    `cycle${inSequence} = ${cycleFloor} working days. Cycle-governed: the pour ` +
+    `rate alone would give ${rateDrivenDays} days, but each floor must cure ` +
+    `before the next can start, and crews cannot compress curing.`
   );
 }
 
@@ -291,10 +309,16 @@ function cycleConstrainedDays(
   activityCode: string,
   inputs: ProjectInputs
 ): number {
-  return cycleFloorDays(activityCode, inputs.constructionMethod, {
+  return cycleFloorDays(activityCode, inputs.constructionMethod, cycleGeometryOf(inputs));
+}
+
+function cycleGeometryOf(inputs: ProjectInputs): CycleGeometry {
+  return {
     numberOfFloors: inputs.numberOfFloors,
     numberOfBasements: inputs.numberOfBasements,
-  });
+    numberOfBuildings: inputs.numberOfBuildings ?? 1,
+    crews: Math.max(inputs.crews ?? 1, 1),
+  };
 }
 
 /**
@@ -426,5 +450,16 @@ function basisFor(
       `time, so adding crews cannot shorten it.${defaulted}`
     );
   }
+
+  const calendarDays = CALENDAR_DAY_PERIODS[task.durationFormula];
+  if (calendarDays !== undefined) {
+    const label = CALENDAR_PERIOD_LABELS[task.durationFormula] ?? "lead time";
+    return (
+      `${calendarDays} calendar days of ${label} = ${durationDays} working ` +
+      `days on a ${workingDaysInWeek(inputs)}-day week. Measured in calendar ` +
+      `time, so neither crews nor a longer working week shorten the wait.`
+    );
+  }
+
   return "Lead-time / approval driven; not quantity based";
 }

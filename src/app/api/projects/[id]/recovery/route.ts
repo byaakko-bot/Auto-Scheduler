@@ -67,12 +67,19 @@ export async function GET(
         rateCode: rate.code,
         // Cycle-governed work cannot be compressed by labour, so recovery must
         // not offer savings the generator would refuse to produce.
+        // The floor as the schedule stands, not as it could be: a cycle that
+        // repeats per building shortens when crews are added, and recovery's
+        // model carries one floor per activity rather than one per option. It
+        // therefore under-promises on cycle-governed work instead of offering
+        // compression the generator would refuse. Phase 2 owns the crew model.
         minDays: cycleFloorDays(
           t.code,
           project.constructionMethod as ConstructionMethod,
           {
             numberOfFloors: project.numberOfFloors,
             numberOfBasements: project.numberOfBasements,
+            numberOfBuildings: project.numberOfBuildings,
+            crews,
           }
         ),
       });

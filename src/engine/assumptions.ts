@@ -31,6 +31,29 @@ export interface EngineAssumption {
  */
 export const DEFAULT_PERMIT_WEEKS = 6;
 
+/**
+ * Periods the client has confirmed run on calendar time: statutory review and
+ * supplier lead times. A factory does not add a week to its lead time because
+ * the site has started working Saturdays.
+ *
+ * Keyed by duration formula so the calculator cannot convert one and miss
+ * another.
+ */
+export const CALENDAR_DAY_PERIODS: Record<string, number> = {
+  BUILDING_PERMIT: 21,
+  PROCUREMENT_STRUCTURE: 28,
+  PROCUREMENT_MEP: 45,
+  PROCUREMENT_WINDOWS: 56,
+};
+
+/** Plain-language label for each, used in the duration explanation. */
+export const CALENDAR_PERIOD_LABELS: Record<string, string> = {
+  BUILDING_PERMIT: "statutory review",
+  PROCUREMENT_STRUCTURE: "supplier lead time for the frame",
+  PROCUREMENT_MEP: "supplier lead time for MEP plant",
+  PROCUREMENT_WINDOWS: "supplier lead time for windows and facade",
+};
+
 /** Excavation depth per basement level, floor to floor. */
 export const BASEMENT_DEPTH_M = 3.5;
 
@@ -136,6 +159,13 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     value: "E1 -> F3 -> F1",
     what: "With no basement the membrane is laid after excavation and before the slab pour.",
     why: "Correct sequence on site, but the blinding layer the DPM is laid on is not modelled as its own activity — its time is absorbed into excavation.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "CALENDAR_DAY_PERIODS",
+    value: "building permit 21, frame 28, MEP 45, windows 56 calendar days",
+    what: "Statutory review and supplier lead times, converted to working days through the project's working week.",
+    why: "Confirmed as calendar periods by the client, but the figures themselves are the engine's originals and were never sourced. Lead times in particular are market- and order-book-dependent: they belong on a procurement register per supplier, not in a constant.",
     status: ASSUMPTION_STATUS,
   },
   {

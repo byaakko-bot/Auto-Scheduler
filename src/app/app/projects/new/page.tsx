@@ -40,11 +40,13 @@ interface FormState {
   numberOfFloors: number;
   numberOfUnits: number;
   numberOfBasements: number;
+  numberOfBuildings: number;
   startDate: string;
   targetEndDate: string;
   workingDaysPerWeek: number;
   workingHoursPerDay: number;
   crewSize: number;
+  crewsPerTrade: number;
   permitWeeks: number;
   productivityRates: typeof DEFAULT_PRODUCTIVITY;
 }
@@ -63,11 +65,13 @@ const initial: FormState = {
   numberOfFloors: 6,
   numberOfUnits: 36,
   numberOfBasements: 1,
+  numberOfBuildings: 1,
   startDate: new Date().toISOString().slice(0, 10),
   targetEndDate: "",
   workingDaysPerWeek: 6,
   workingHoursPerDay: 8,
   crewSize: 20,
+  crewsPerTrade: 1,
   permitWeeks: 6,
   productivityRates: { ...DEFAULT_PRODUCTIVITY },
 };
@@ -128,11 +132,13 @@ export default function NewProjectWizard() {
           numberOfFloors: Number(form.numberOfFloors),
           numberOfUnits: Number(form.numberOfUnits) || null,
           numberOfBasements: Number(form.numberOfBasements) || 0,
+          numberOfBuildings: Number(form.numberOfBuildings) || 1,
           startDate: form.startDate,
           targetEndDate: form.targetEndDate || null,
           workingDaysPerWeek: Number(form.workingDaysPerWeek),
           workingHoursPerDay: Number(form.workingHoursPerDay),
           crewSize: Number(form.crewSize),
+          crewsPerTrade: Number(form.crewsPerTrade) || 1,
           permitWeeks: Number(form.permitWeeks) || null,
           productivityRates: form.productivityRates,
         }),
@@ -146,11 +152,10 @@ export default function NewProjectWizard() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            crewSize: Number(form.crewSize),
-            permitWeeks: Number(form.permitWeeks) || undefined,
-            productivityRates: form.productivityRates,
-          }),
+          // Resourcing is read from the project, which now stores it, so a
+          // later regenerate reproduces this schedule rather than reverting
+          // to one crew on library defaults.
+          body: JSON.stringify({}),
         }
       );
       const genResult = await gen.json();
@@ -329,6 +334,9 @@ export default function NewProjectWizard() {
             <Field label="Basement levels">
               <input type="number" className={inputCls} value={form.numberOfBasements} onChange={(e) => set("numberOfBasements", Number(e.target.value))} />
             </Field>
+            <Field label="Separate buildings" hint="Twelve houses are twelve structural cycles, not one — a gang pours one building at a time.">
+              <input type="number" min={1} className={inputCls} value={form.numberOfBuildings} onChange={(e) => set("numberOfBuildings", Number(e.target.value))} />
+            </Field>
             <Field label="Number of units">
               <input type="number" className={inputCls} value={form.numberOfUnits} onChange={(e) => set("numberOfUnits", Number(e.target.value))} />
             </Field>
@@ -359,8 +367,11 @@ export default function NewProjectWizard() {
         {step === 5 && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <Field label="Crew size (main discipline)">
-                <input type="number" className={inputCls} value={form.crewSize} onChange={(e) => set("crewSize", Number(e.target.value))} />
+              <Field label="Workers per crew" hint="Defines what one gang is. The rate library quotes gang output, so this does not change output on its own.">
+                <input type="number" min={1} className={inputCls} value={form.crewSize} onChange={(e) => set("crewSize", Number(e.target.value))} />
+              </Field>
+              <Field label="Crews per trade" hint="How many gangs are on site. This is the figure that divides the work.">
+                <input type="number" min={1} className={inputCls} value={form.crewsPerTrade} onChange={(e) => set("crewsPerTrade", Number(e.target.value))} />
               </Field>
               <Field label="Permitting (weeks)">
                 <input type="number" className={inputCls} value={form.permitWeeks} onChange={(e) => set("permitWeeks", Number(e.target.value))} />
@@ -453,15 +464,20 @@ const inputCls =
 
 function Field({
   label,
+  hint,
   children,
 }: {
   label: string;
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
       {children}
+      {hint ? (
+        <span className="mt-1 block text-xs leading-snug text-slate-500">{hint}</span>
+      ) : null}
     </label>
   );
 }

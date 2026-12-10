@@ -211,9 +211,21 @@ describe("basement walls scale with depth", () => {
   });
 
   it("explains the derivation instead of claiming a lead time", () => {
-    const basis = task(generate({ numberOfBasements: 1 }), "F2")!.durationBasis ?? "";
-    expect(basis).not.toMatch(/lead-time/i);
-    expect(basis).toMatch(/m2/i);
+    // One building: the walling rate governs, so it quotes area over output.
+    const byRate =
+      task(generate({ numberOfBasements: 1, numberOfBuildings: 1, crews: 1 }), "F2")!
+        .durationBasis ?? "";
+    expect(byRate).not.toMatch(/lead-time/i);
+    expect(byRate).toMatch(/m2/i);
+
+    // Twelve buildings on one crew: the lift cycle governs, so it says so and
+    // gives the rate-driven figure it overrode.
+    const byCycle =
+      task(generate({ numberOfBasements: 1, numberOfBuildings: 12, crews: 1 }), "F2")!
+        .durationBasis ?? "";
+    expect(byCycle).not.toMatch(/lead-time/i);
+    expect(byCycle).toMatch(/lift cycle/i);
+    expect(byCycle).toMatch(/12 building/i);
   });
 
   // Each level is a formwork-rebar-pour-cure-strike lift. Labour does not
@@ -237,6 +249,8 @@ describe("basement walls scale with depth", () => {
       cycleFloorDays("F2", "AAC_PANELS", {
         numberOfFloors: 2,
         numberOfBasements: 2,
+        numberOfBuildings: 1,
+        crews: 1,
       })
     ).toBe(BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL * 2);
   });
@@ -266,6 +280,76 @@ describe("basement walls scale with depth", () => {
     expect(f2.name).toBe("Holding-Down Bolts & Grouting");
     expect(f2.durationDays).toBe(10);
     expect(f2.productivityCode).toBeUndefined();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// 4. A crew cannot be in twelve houses at once
+// ─────────────────────────────────────────────────────────────────────
+
+describe("cycle-governed work is per building", () => {
+  // The defect: ST1 was floors x cycle, applied once for the whole project,
+  // so one crew "built" twelve separate two-storey houses in the fourteen days
+  // it takes to build one.
+  it("multiplies the structural cycle by the number of buildings", () => {
+    const one = task(generate({ numberOfBuildings: 1 }), "ST1")!.durationDays;
+    const twelve = task(generate({ numberOfBuildings: 12 }), "ST1")!.durationDays;
+    expect(one).toBe(14); // 2 floors x 7 day AAC panel cycle
+    expect(twelve).toBe(168); // and twelve houses in sequence
+  });
+
+  it("runs buildings in parallel when there are crews to staff them", () => {
+    const byCrews = [1, 2, 3, 4, 6, 12].map(
+      (crews) => task(generate({ numberOfBuildings: 12, crews }), "ST1")!.durationDays
+    );
+    expect(byCrews).toEqual([168, 84, 56, 42, 28, 14]);
+  });
+
+  it("does not keep gaining from crews it cannot place", () => {
+    // Thirteen crews on twelve houses is twelve crews and one standing idle.
+    const twelve = task(generate({ numberOfBuildings: 12, crews: 12 }), "ST1")!;
+    const twenty = task(generate({ numberOfBuildings: 12, crews: 20 }), "ST1")!;
+    expect(twenty.durationDays).toBe(twelve.durationDays);
+  });
+
+  it("applies the same reasoning to basement lifts", () => {
+    const one = task(
+      generate({ numberOfBuildings: 1, numberOfBasements: 1, crews: 20 }),
+      "F2"
+    )!.durationDays;
+    const twelve = task(
+      generate({ numberOfBuildings: 12, numberOfBasements: 1, crews: 1 }),
+      "F2"
+    )!.durationDays;
+    expect(one).toBe(BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL);
+    expect(twelve).toBe(BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL * 12);
+  });
+
+  it("says how many buildings are in the sequence", () => {
+    const basis = task(generate({ numberOfBuildings: 12 }), "ST1")!.durationBasis ?? "";
+    expect(basis).toMatch(/12/);
+    expect(basis).toMatch(/building/i);
+  });
+
+  // Quantity-driven trades are already right: 1,560 m² of plaster is the same
+  // area whether it sits in one block or twelve houses. Guard against
+  // "fixing" them by multiplying a total that is already a total.
+  it("does not multiply quantity-driven work that is already a project total", () => {
+    const one = generate({ numberOfBuildings: 1 });
+    const twelve = generate({ numberOfBuildings: 12 });
+    expect(task(twelve, "PA1")!.quantity).toBe(task(one, "PA1")!.quantity);
+    expect(task(twelve, "F1")!.quantity).toBe(task(one, "F1")!.quantity);
+  });
+
+  it("reports the per-building floor to the recovery planner", () => {
+    expect(
+      cycleFloorDays("ST1", "AAC_PANELS", {
+        numberOfFloors: 2,
+        numberOfBasements: 0,
+        numberOfBuildings: 12,
+        crews: 3,
+      })
+    ).toBe(56);
   });
 });
 
@@ -320,6 +404,69 @@ describe("statutory approval periods run on calendar time", () => {
     const unset = task(generate(), "P1")!.durationDays;
     const explicit = task(generate({ permitWeeks: 6 }), "P1")!.durationDays;
     expect(unset).toBe(explicit);
+  });
+
+  // Confirmed by the client: statutory approvals and supplier lead times are
+  // quoted in calendar time. A factory does not add a week to its lead time
+  // because the site works Saturdays.
+  it.each([
+    ["P2", 21],
+    ["PR1", 28],
+    ["PR2", 45],
+    ["PR3", 56],
+  ])(
+    "%s converts its %i-day calendar period through the working week",
+    (code, calendarDays) => {
+      for (const workingDaysPerWeek of [5, 6, 7]) {
+        const s = generate({ workingDaysPerWeek });
+        expect(task(s, code)!.durationDays, `${code} @ ${workingDaysPerWeek}`).toBe(
+          Math.ceil((calendarDays * workingDaysPerWeek) / 7)
+        );
+      }
+    }
+  );
+
+  it.each(["P2", "PR1", "PR2", "PR3"])(
+    "%s spans the same calendar time whatever the working week",
+    (code) => {
+      const spans = [5, 6, 7].map((workingDaysPerWeek) => {
+        const t = task(generate({ workingDaysPerWeek }), code)!;
+        return (
+          Math.round(
+            (t.plannedEndDate.getTime() - t.plannedStartDate.getTime()) /
+              86_400_000
+          ) + 1
+        );
+      });
+      // Within a few days of each other, rather than the 40% spread a
+      // working-day reading produced.
+      expect(Math.max(...spans) - Math.min(...spans)).toBeLessThanOrEqual(3);
+    }
+  );
+
+  it.each(["P2", "PR1", "PR2", "PR3"])(
+    "%s says it is calendar-driven rather than calling itself a lead time",
+    (code) => {
+      const basis = task(generate(), code)!.durationBasis ?? "";
+      expect(basis).toMatch(/calendar/i);
+    }
+  );
+
+  it("still gets shorter on a longer working week, not longer", () => {
+    // The defect reversed this: more site days meant a longer approval.
+    const five = generate({ workingDaysPerWeek: 5 });
+    const seven = generate({ workingDaysPerWeek: 7 });
+    expect(task(seven, "PR3")!.durationDays).toBeGreaterThan(
+      task(five, "PR3")!.durationDays
+    );
+    // But the same elapsed window.
+    const span = (s: ReturnType<typeof generate>, c: string) =>
+      Math.round(
+        (task(s, c)!.plannedEndDate.getTime() -
+          task(s, c)!.plannedStartDate.getTime()) /
+          86_400_000
+      ) + 1;
+    expect(Math.abs(span(five, "PR3") - span(seven, "PR3"))).toBeLessThanOrEqual(3);
   });
 
   it("counts a bespoke working week, not just the days-per-week number", () => {

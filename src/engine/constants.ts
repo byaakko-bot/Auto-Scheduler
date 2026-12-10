@@ -73,10 +73,13 @@ export const STRUCTURE_CYCLE_DAYS_PER_FLOOR: Record<ConstructionMethod, number> 
 /** Activities governed by a repeating cycle rather than by labour applied. */
 export const CYCLE_CONSTRAINED_ACTIVITIES = new Set(["ST1", "F2"]);
 
-/** Geometry a cycle depends on. Both fields are required: see below. */
+/** Geometry a cycle depends on. Every field is required: see below. */
 export interface CycleGeometry {
   numberOfFloors: number;
   numberOfBasements: number;
+  numberOfBuildings: number;
+  /** Crews available to the trade: how many buildings can run at once. */
+  crews: number;
 }
 
 /**
@@ -96,19 +99,30 @@ export function cycleFloorDays(
 ): number {
   if (!CYCLE_CONSTRAINED_ACTIVITIES.has(activityCode)) return 0;
 
-  // A basement is cast in reinforced concrete whatever the frame above it is,
-  // so it does not inherit the superstructure method's cycle.
-  if (activityCode === "F2") {
-    return (
-      Math.max(geometry.numberOfBasements, 0) *
-      BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL
-    );
-  }
+  const perBuilding =
+    activityCode === "F2"
+      ? // A basement is cast in reinforced concrete whatever the frame above
+        // it is, so it does not inherit the superstructure method's cycle.
+        Math.max(geometry.numberOfBasements, 0) *
+        BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL
+      : Math.max(geometry.numberOfFloors, 1) *
+        (STRUCTURE_CYCLE_DAYS_PER_FLOOR[method] ?? 0);
 
-  return (
-    Math.max(geometry.numberOfFloors, 1) *
-    (STRUCTURE_CYCLE_DAYS_PER_FLOOR[method] ?? 0)
-  );
+  return perBuilding * cycleSequences(geometry);
+}
+
+/**
+ * How many times the cycle has to be repeated end to end.
+ *
+ * A gang pours one building at a time, so twelve houses with one gang is
+ * twelve cycles in sequence, not one. Crews run buildings in parallel, but
+ * only as many as there are buildings to put them in — a thirteenth crew on
+ * twelve houses is a crew standing idle, not a shorter programme.
+ */
+export function cycleSequences(geometry: CycleGeometry): number {
+  const buildings = Math.max(geometry.numberOfBuildings, 1);
+  const inParallel = Math.min(buildings, Math.max(geometry.crews, 1));
+  return Math.ceil(buildings / inParallel);
 }
 
 export const DEFAULT_PRODUCTIVITY: ProductivityRates = {

@@ -22,6 +22,10 @@ export interface ProjectSettings {
   numberOfFloors: number;
   numberOfUnits: number;
   numberOfBasements: number;
+  numberOfBuildings: number;
+  crewSize: number;
+  crewsPerTrade: number;
+  permitWeeks: number;
   startDate: string;
   targetEndDate: string;
   workingDaysPerWeek: number;
@@ -91,6 +95,10 @@ export function ProjectSettingsForm({
           numberOfFloors: Number(form.numberOfFloors),
           numberOfUnits: Number(form.numberOfUnits),
           numberOfBasements: Number(form.numberOfBasements),
+          numberOfBuildings: Number(form.numberOfBuildings) || 1,
+          crewSize: Number(form.crewSize) || 1,
+          crewsPerTrade: Number(form.crewsPerTrade) || 1,
+          permitWeeks: Number(form.permitWeeks) || null,
           startDate: form.startDate,
           targetEndDate: form.targetEndDate || null,
           workingDaysPerWeek: Number(form.workingDaysPerWeek),
@@ -242,10 +250,74 @@ export function ProjectSettingsForm({
             <label className={labelCls}>Basements</label>
             <input
               type="number"
+              min={0}
               className={inputCls}
               value={form.numberOfBasements}
               onChange={(e) => set("numberOfBasements", Number(e.target.value))}
             />
+          </div>
+          <div>
+            <label className={labelCls}>Separate buildings</label>
+            <input
+              type="number"
+              min={1}
+              className={inputCls}
+              value={form.numberOfBuildings}
+              onChange={(e) => set("numberOfBuildings", Number(e.target.value))}
+            />
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              Twelve houses are twelve structural cycles, not one — a gang
+              pours one building at a time.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Resourcing</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label className={labelCls}>Workers per crew</label>
+            <input
+              type="number"
+              min={1}
+              className={inputCls}
+              value={form.crewSize}
+              onChange={(e) => set("crewSize", Number(e.target.value))}
+            />
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              Defines what one gang is. The rate library quotes gang output,
+              so this does not change output on its own.
+            </p>
+          </div>
+          <div>
+            <label className={labelCls}>Crews per trade</label>
+            <input
+              type="number"
+              min={1}
+              className={inputCls}
+              value={form.crewsPerTrade}
+              onChange={(e) => set("crewsPerTrade", Number(e.target.value))}
+            />
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              How many gangs are on site. This is the figure that divides the
+              work.
+            </p>
+          </div>
+          <div>
+            <label className={labelCls}>Permitting (weeks)</label>
+            <input
+              type="number"
+              min={0}
+              className={inputCls}
+              value={form.permitWeeks}
+              onChange={(e) => set("permitWeeks", Number(e.target.value))}
+            />
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              Calendar weeks of statutory review, converted to working days.
+            </p>
           </div>
         </CardContent>
       </Card>
