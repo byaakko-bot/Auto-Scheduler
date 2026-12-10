@@ -8,6 +8,11 @@ import { describe, expect, it } from "vitest";
 import { ScheduleEngine } from "../index";
 import { DEFAULT_PRODUCTIVITY, cycleFloorDays } from "../constants";
 import { BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL } from "../assumptions";
+import {
+  DEFAULT_RATES,
+  overridesFrom,
+  unknownRateCodes,
+} from "../productivity";
 import { selectTemplate } from "../templateSelector";
 import type { BuildingType, ConstructionMethod, ProjectInputs } from "../types";
 
@@ -280,6 +285,88 @@ describe("basement walls scale with depth", () => {
     expect(f2.name).toBe("Holding-Down Bolts & Grouting");
     expect(f2.durationDays).toBe(10);
     expect(f2.productivityCode).toBeUndefined();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// 2. Productivity the planner states has to reach the arithmetic
+// ─────────────────────────────────────────────────────────────────────
+
+describe("rate overrides reach the schedule", () => {
+  const rates = (map: Record<string, number>) => ({
+    productivityOverrides: overridesFrom(map),
+  });
+
+  // The guard that matters most. The previous generic form fields were
+  // dimensionally mismatched with the library — wiring them through as they
+  // stood added 107 days to an untouched form — so a form that states the
+  // library's own defaults must produce the library's own schedule.
+  it("changes nothing when the stated rates are the library's", () => {
+    const stated: Record<string, number> = {};
+    for (const r of DEFAULT_RATES) stated[r.code] = r.outputPerDay;
+
+    const plain = generate();
+    const restated = generate(rates(stated));
+
+    expect(restated.projectDurationWorkingDays).toBe(
+      plain.projectDurationWorkingDays
+    );
+    expect(restated.tasks.map((t) => `${t.code}:${t.durationDays}`)).toEqual(
+      plain.tasks.map((t) => `${t.code}:${t.durationDays}`)
+    );
+  });
+
+  it("halves the output and the work takes twice as long", () => {
+    const base = task(generate(), "PL1")!;
+    const slower = task(generate(rates({ PLASTER: 30 })), "PL1")!;
+    expect(base.productivityCode).toBe("PLASTER");
+    expect(slower.durationDays / base.durationDays).toBeGreaterThan(1.9);
+    expect(slower.durationDays / base.durationDays).toBeLessThan(2.1);
+  });
+
+  it("moves the project end date, not just one bar", () => {
+    const plain = generate();
+    const slower = generate(rates({ PLASTER: 30, PAINTING: 75, JOINERY: 20 }));
+    expect(slower.projectDurationWorkingDays).toBeGreaterThan(
+      plain.projectDurationWorkingDays
+    );
+  });
+
+  it("explains itself with the stated rate, not the library's", () => {
+    const basis = task(generate(rates({ PLASTER: 30 })), "PL1")!.durationBasis ?? "";
+    expect(basis).toContain("30 m2/day");
+    expect(basis).not.toContain("60 m2/day");
+  });
+
+  it("leaves a rate alone when it is not overridden", () => {
+    // Partitions are a different rate code and must not move with plastering.
+    const plain = task(generate(), "PA1")!;
+    const other = task(generate(rates({ PLASTER: 30 })), "PA1")!;
+    expect(plain.productivityCode).toBe("PARTITIONS");
+    expect(other.durationDays).toBe(plain.durationDays);
+  });
+
+  // A project may restate how fast a gang works. It may not restate what the
+  // rate measures, or the arithmetic stops meaning anything.
+  it("keeps the library's unit, basis and reference crew", () => {
+    const [override] = overridesFrom({ PLASTER: 30 });
+    const library = DEFAULT_RATES.find((r) => r.code === "PLASTER")!;
+    expect(override.outputPerDay).toBe(30);
+    expect(override.unit).toBe(library.unit);
+    expect(override.basis).toBe(library.basis);
+    expect(override.crewSize).toBe(library.crewSize);
+  });
+
+  it("drops a code the library does not have rather than inventing a rate", () => {
+    expect(overridesFrom({ NOT_A_RATE: 5 })).toEqual([]);
+    expect(unknownRateCodes({ PLASTER: 30, NOT_A_RATE: 5 })).toEqual(["NOT_A_RATE"]);
+    expect(unknownRateCodes({ PLASTER: 30 })).toEqual([]);
+  });
+
+  it("treats no overrides and an empty map alike", () => {
+    expect(overridesFrom(undefined)).toEqual([]);
+    expect(overridesFrom(null)).toEqual([]);
+    expect(overridesFrom({})).toEqual([]);
   });
 });
 

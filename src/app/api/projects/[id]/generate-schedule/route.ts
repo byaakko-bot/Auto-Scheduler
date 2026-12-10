@@ -4,6 +4,7 @@ import { ensureProjectParties, fail, handleError, ok } from "@/lib/api";
 import { CircularDependencyError, ScheduleEngine } from "@/engine";
 import { generateWithinTarget } from "@/engine/fit";
 import { DEFAULT_PRODUCTIVITY } from "@/engine/constants";
+import { overridesFrom, type RateOverrideMap } from "@/engine/productivity";
 import { raciForPhase } from "@/engine/raciAssigner";
 import { titleCase } from "@/lib/utils";
 import type {
@@ -47,10 +48,14 @@ export async function POST(
     const crewSize: number = body.crewSize ?? project.crewSize;
     const permitWeeks: number | undefined =
       body.permitWeeks ?? project.permitWeeks ?? undefined;
-    const productivityRates: ProductivityRates =
-      body.productivityRates ??
-      (project.productivityOverrides as ProductivityRates | null) ??
-      DEFAULT_PRODUCTIVITY;
+    // Productivity the project states, keyed on the library's rate codes and
+    // applied over the library. Only the output figure is taken: unit, basis
+    // and reference crew stay the library's, so a stated figure cannot
+    // silently change what is being divided.
+    const productivityOverrides = overridesFrom(
+      (body.productivityOverrides ??
+        project.productivityOverrides) as RateOverrideMap | null
+    );
 
     const holidays = await db.publicHoliday.findMany({
       where: { projectId: project.id },
@@ -90,7 +95,11 @@ export async function POST(
       numberOfBuildings,
       crewSize,
       crews,
-      productivityRates,
+      // The generic seven-field set is now internal: it only backs the
+      // fallback formulas for activities that have no rate binding. What a
+      // planner states reaches the schedule through productivityOverrides.
+      productivityRates: DEFAULT_PRODUCTIVITY,
+      productivityOverrides,
       constructionMethod: project.constructionMethod as ConstructionMethod,
       buildingType: project.buildingType as BuildingType,
       startDate: project.startDate,

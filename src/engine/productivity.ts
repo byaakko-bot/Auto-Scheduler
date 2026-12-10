@@ -11,6 +11,30 @@ import type { QuantityUnit } from "./quantities";
 
 export type ProductivityBasis = "CREW" | "PERSON";
 
+export type RateGroup =
+  | "SUBSTRUCTURE"
+  | "STRUCTURE"
+  | "ENVELOPE"
+  | "MEP"
+  | "FINISHES";
+
+/** Order the groups are shown in, roughly the order they are built in. */
+export const RATE_GROUP_ORDER: RateGroup[] = [
+  "SUBSTRUCTURE",
+  "STRUCTURE",
+  "ENVELOPE",
+  "MEP",
+  "FINISHES",
+];
+
+export const RATE_GROUP_LABELS: Record<RateGroup, string> = {
+  SUBSTRUCTURE: "Substructure",
+  STRUCTURE: "Structure & frame",
+  ENVELOPE: "Envelope",
+  MEP: "Mechanical & electrical",
+  FINISHES: "Finishes & externals",
+};
+
 export interface ProductivityRate {
   /** Stable identifier, referenced by activity templates. */
   code: string;
@@ -24,6 +48,8 @@ export interface ProductivityRate {
    */
   outputPerDay: number;
   basis: ProductivityBasis;
+  /** Trade grouping, for presenting the library to a planner. */
+  group?: RateGroup;
   /** Where the figure came from, so an estimator can audit it. */
   source?: string;
 }
@@ -108,39 +134,39 @@ export function durationFor(
 // stated on a CREW basis because that is how site output is actually measured.
 
 export const DEFAULT_RATES: ProductivityRate[] = [
-  { code: "EXCAVATION", name: "Bulk excavation", unit: "m3", crewSize: 3, outputPerDay: 150, basis: "CREW", source: "Machine + banksman" },
-  { code: "BLINDING", name: "Blinding concrete", unit: "m3", crewSize: 4, outputPerDay: 60, basis: "CREW" },
-  { code: "REBAR", name: "Reinforcement fixing", unit: "ton", crewSize: 5, outputPerDay: 1.5, basis: "CREW" },
-  { code: "FORMWORK", name: "Formwork erect/strike", unit: "m2", crewSize: 6, outputPerDay: 60, basis: "CREW" },
-  { code: "CONCRETE_FOUND", name: "Foundation concrete", unit: "m3", crewSize: 6, outputPerDay: 30, basis: "CREW" },
-  { code: "CONCRETE_SLAB", name: "Suspended slab concrete", unit: "m3", crewSize: 8, outputPerDay: 80, basis: "CREW" },
-  { code: "CONCRETE_WALL", name: "RC retaining wall", unit: "m2", crewSize: 6, outputPerDay: BASEMENT_WALL_M2_PER_DAY, basis: "CREW", source: "ASSUMPTION – to be validated; formwork, rebar, pour and strike on the wall face" },
-  { code: "WATERPROOFING", name: "Tanking / waterproofing", unit: "m2", crewSize: 3, outputPerDay: 120, basis: "CREW", source: "Applied tanking to retaining walls" },
-  { code: "SLAB_MEMBRANE", name: "Under-slab damp-proof membrane", unit: "m2", crewSize: 3, outputPerDay: 800, basis: "CREW", source: "Sheet DPM laid over blinding" },
+  { code: "EXCAVATION", name: "Bulk excavation", unit: "m3", crewSize: 3, outputPerDay: 150, basis: "CREW", group: "SUBSTRUCTURE", source: "Machine + banksman" },
+  { code: "BLINDING", name: "Blinding concrete", unit: "m3", crewSize: 4, outputPerDay: 60, basis: "CREW", group: "SUBSTRUCTURE" },
+  { code: "REBAR", name: "Reinforcement fixing", unit: "ton", crewSize: 5, outputPerDay: 1.5, basis: "CREW", group: "SUBSTRUCTURE" },
+  { code: "FORMWORK", name: "Formwork erect/strike", unit: "m2", crewSize: 6, outputPerDay: 60, basis: "CREW", group: "SUBSTRUCTURE" },
+  { code: "CONCRETE_FOUND", name: "Foundation concrete", unit: "m3", crewSize: 6, outputPerDay: 30, basis: "CREW", group: "SUBSTRUCTURE" },
+  { code: "CONCRETE_SLAB", name: "Suspended slab concrete", unit: "m3", crewSize: 8, outputPerDay: 80, basis: "CREW", group: "SUBSTRUCTURE" },
+  { code: "CONCRETE_WALL", name: "RC retaining wall", unit: "m2", crewSize: 6, outputPerDay: BASEMENT_WALL_M2_PER_DAY, basis: "CREW", group: "SUBSTRUCTURE", source: "ASSUMPTION – to be validated; formwork, rebar, pour and strike on the wall face" },
+  { code: "WATERPROOFING", name: "Tanking / waterproofing", unit: "m2", crewSize: 3, outputPerDay: 120, basis: "CREW", group: "SUBSTRUCTURE", source: "Applied tanking to retaining walls" },
+  { code: "SLAB_MEMBRANE", name: "Under-slab damp-proof membrane", unit: "m2", crewSize: 3, outputPerDay: 800, basis: "CREW", group: "SUBSTRUCTURE", source: "Sheet DPM laid over blinding" },
 
-  { code: "MASONRY_BLOCK", name: "Blockwork masonry", unit: "m2", crewSize: 4, outputPerDay: 25, basis: "CREW" },
-  { code: "AAC_BLOCK", name: "AAC block walling", unit: "m2", crewSize: 4, outputPerDay: 40, basis: "CREW" },
-  { code: "AAC_PANEL", name: "AAC panel installation", unit: "m2", crewSize: 4, outputPerDay: 80, basis: "CREW" },
-  { code: "PRECAST_ERECT", name: "Precast panel erection", unit: "m2", crewSize: 5, outputPerDay: 120, basis: "CREW" },
-  { code: "CLADDING", name: "Insulated panel cladding", unit: "m2", crewSize: 4, outputPerDay: 150, basis: "CREW", source: "Composite panels to steel rails" },
-  { code: "ROOF_SHEETING", name: "Profiled roof sheeting", unit: "m2", crewSize: 4, outputPerDay: 300, basis: "CREW", source: "Large-span industrial roof" },
-  { code: "STEEL_ERECT", name: "Structural steel erection", unit: "ton", crewSize: 5, outputPerDay: 8, basis: "CREW" },
+  { code: "MASONRY_BLOCK", name: "Blockwork masonry", unit: "m2", crewSize: 4, outputPerDay: 25, basis: "CREW", group: "STRUCTURE" },
+  { code: "AAC_BLOCK", name: "AAC block walling", unit: "m2", crewSize: 4, outputPerDay: 40, basis: "CREW", group: "STRUCTURE" },
+  { code: "AAC_PANEL", name: "AAC panel installation", unit: "m2", crewSize: 4, outputPerDay: 80, basis: "CREW", group: "STRUCTURE" },
+  { code: "PRECAST_ERECT", name: "Precast panel erection", unit: "m2", crewSize: 5, outputPerDay: 120, basis: "CREW", group: "STRUCTURE" },
+  { code: "CLADDING", name: "Insulated panel cladding", unit: "m2", crewSize: 4, outputPerDay: 150, basis: "CREW", group: "STRUCTURE", source: "Composite panels to steel rails" },
+  { code: "ROOF_SHEETING", name: "Profiled roof sheeting", unit: "m2", crewSize: 4, outputPerDay: 300, basis: "CREW", group: "STRUCTURE", source: "Large-span industrial roof" },
+  { code: "STEEL_ERECT", name: "Structural steel erection", unit: "ton", crewSize: 5, outputPerDay: 8, basis: "CREW", group: "STRUCTURE" },
 
-  { code: "ROOFING", name: "Roof covering", unit: "m2", crewSize: 4, outputPerDay: 80, basis: "CREW" },
-  { code: "FACADE", name: "Facade / render", unit: "m2", crewSize: 4, outputPerDay: 45, basis: "CREW" },
-  { code: "WINDOWS", name: "Window installation", unit: "ea", crewSize: 3, outputPerDay: 12, basis: "CREW" },
+  { code: "ROOFING", name: "Roof covering", unit: "m2", crewSize: 4, outputPerDay: 80, basis: "CREW", group: "ENVELOPE" },
+  { code: "FACADE", name: "Facade / render", unit: "m2", crewSize: 4, outputPerDay: 45, basis: "CREW", group: "ENVELOPE" },
+  { code: "WINDOWS", name: "Window installation", unit: "ea", crewSize: 3, outputPerDay: 12, basis: "CREW", group: "ENVELOPE" },
 
-  { code: "MEP_ROUGH", name: "MEP first fix", unit: "m2", crewSize: 6, outputPerDay: 200, basis: "CREW" },
-  { code: "MEP_FINAL", name: "MEP second fix", unit: "m2", crewSize: 6, outputPerDay: 250, basis: "CREW" },
+  { code: "MEP_ROUGH", name: "MEP first fix", unit: "m2", crewSize: 6, outputPerDay: 200, basis: "CREW", group: "MEP" },
+  { code: "MEP_FINAL", name: "MEP second fix", unit: "m2", crewSize: 6, outputPerDay: 250, basis: "CREW", group: "MEP" },
 
-  { code: "PARTITIONS", name: "Internal partitions", unit: "m2", crewSize: 4, outputPerDay: 45, basis: "CREW" },
-  { code: "PLASTER", name: "Plastering", unit: "m2", crewSize: 4, outputPerDay: 60, basis: "CREW" },
-  { code: "SCREED", name: "Floor screed", unit: "m2", crewSize: 4, outputPerDay: 120, basis: "CREW" },
-  { code: "INDUSTRIAL_SLAB", name: "Power-floated industrial slab", unit: "m2", crewSize: 8, outputPerDay: 700, basis: "CREW", source: "Laser screed, large-bay pour" },
-  { code: "TILING", name: "Tiling", unit: "m2", crewSize: 4, outputPerDay: 35, basis: "CREW" },
-  { code: "PAINTING", name: "Painting", unit: "m2", crewSize: 3, outputPerDay: 150, basis: "CREW" },
-  { code: "JOINERY", name: "Joinery / fit-out", unit: "m2", crewSize: 4, outputPerDay: 40, basis: "CREW" },
-  { code: "EXTERNAL_WORKS", name: "External works", unit: "m2", crewSize: 5, outputPerDay: 100, basis: "CREW" },
+  { code: "PARTITIONS", name: "Internal partitions", unit: "m2", crewSize: 4, outputPerDay: 45, basis: "CREW", group: "FINISHES" },
+  { code: "PLASTER", name: "Plastering", unit: "m2", crewSize: 4, outputPerDay: 60, basis: "CREW", group: "FINISHES" },
+  { code: "SCREED", name: "Floor screed", unit: "m2", crewSize: 4, outputPerDay: 120, basis: "CREW", group: "FINISHES" },
+  { code: "INDUSTRIAL_SLAB", name: "Power-floated industrial slab", unit: "m2", crewSize: 8, outputPerDay: 700, basis: "CREW", group: "FINISHES", source: "Laser screed, large-bay pour" },
+  { code: "TILING", name: "Tiling", unit: "m2", crewSize: 4, outputPerDay: 35, basis: "CREW", group: "FINISHES" },
+  { code: "PAINTING", name: "Painting", unit: "m2", crewSize: 3, outputPerDay: 150, basis: "CREW", group: "FINISHES" },
+  { code: "JOINERY", name: "Joinery / fit-out", unit: "m2", crewSize: 4, outputPerDay: 40, basis: "CREW", group: "FINISHES" },
+  { code: "EXTERNAL_WORKS", name: "External works", unit: "m2", crewSize: 5, outputPerDay: 100, basis: "CREW", group: "FINISHES" },
 ];
 
 const BY_CODE = new Map(DEFAULT_RATES.map((r) => [r.code, r]));
@@ -154,6 +180,47 @@ export function rateFor(code: string): ProductivityRate | undefined {
  * default library. Returns undefined for unknown codes rather than inventing a
  * rate — §42 requires "not configured" over a fabricated number.
  */
+/**
+ * A project's stated productivity: library rate code to output per working
+ * day. Everything else about the rate — what it measures, in what unit, on
+ * what basis, against what reference crew — stays the library's.
+ */
+export type RateOverrideMap = Record<string, number>;
+
+/**
+ * Turns a project's stated outputs into rates the engine can use.
+ *
+ * Deliberately narrow. A project may restate how fast a gang works; it may
+ * not restate what the rate measures. Letting a caller supply a whole rate
+ * would let it change `basis` from CREW to PERSON, which silently multiplies
+ * every duration by the headcount, or change `unit` so the quantity being
+ * divided no longer matches.
+ *
+ * An unknown code is dropped rather than guessed at. Use unknownRateCodes to
+ * reject it at the edge, where there is someone to tell.
+ */
+export function overridesFrom(
+  stated: RateOverrideMap | null | undefined
+): ProductivityRate[] {
+  if (!stated) return [];
+  const out: ProductivityRate[] = [];
+  for (const [code, outputPerDay] of Object.entries(stated)) {
+    const library = BY_CODE.get(code);
+    if (!library) continue;
+    if (!Number.isFinite(outputPerDay) || outputPerDay <= 0) continue;
+    out.push({ ...library, outputPerDay, source: "Stated on the project" });
+  }
+  return out;
+}
+
+/** Codes in a stated map that the library does not define. */
+export function unknownRateCodes(
+  stated: RateOverrideMap | null | undefined
+): string[] {
+  if (!stated) return [];
+  return Object.keys(stated).filter((code) => !BY_CODE.has(code));
+}
+
 export function buildRateLookup(
   overrides: ProductivityRate[] = []
 ): (code: string) => ProductivityRate | undefined {

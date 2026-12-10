@@ -1,7 +1,6 @@
 import { db } from "@/lib/prisma";
 import { fail, getOrCreateDefaultCompany, handleError, ok } from "@/lib/api";
 import { createProjectSchema } from "@/lib/validation";
-import { DEFAULT_PRODUCTIVITY } from "@/engine/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +64,7 @@ export async function POST(req: Request) {
         crewSize: input.crewSize,
         crewsPerTrade: input.crewsPerTrade,
         permitWeeks: input.permitWeeks ?? null,
-        productivityOverrides: input.productivityRates ?? undefined,
+        productivityOverrides: input.productivityOverrides ?? undefined,
       },
     });
 
@@ -80,17 +79,10 @@ export async function POST(req: Request) {
       },
     });
 
-    return ok(
-      {
-        ...project,
-        _generationInputs: {
-          crewSize: input.crewSize,
-          permitWeeks: input.permitWeeks ?? null,
-          productivityRates: input.productivityRates ?? DEFAULT_PRODUCTIVITY,
-        },
-      },
-      201
-    );
+    // No echo of the generation inputs: the project row carries crewSize,
+    // crewsPerTrade, permitWeeks and productivityOverrides now, and a second
+    // copy in the response was one more place for them to disagree.
+    return ok(project, 201);
   } catch (err) {
     return handleError(err);
   }

@@ -16,7 +16,7 @@ import {
 } from "@/lib/constants";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
-import { DEFAULT_PRODUCTIVITY } from "@/engine/constants";
+import { ProductivityRatesEditor } from "@/components/app/ProductivityRatesEditor";
 
 const STEPS = [
   "Identity",
@@ -48,7 +48,8 @@ interface FormState {
   crewSize: number;
   crewsPerTrade: number;
   permitWeeks: number;
-  productivityRates: typeof DEFAULT_PRODUCTIVITY;
+  /** Only the library rate codes the planner has actually changed. */
+  productivityOverrides: Record<string, number>;
 }
 
 const initial: FormState = {
@@ -73,7 +74,7 @@ const initial: FormState = {
   crewSize: 20,
   crewsPerTrade: 1,
   permitWeeks: 6,
-  productivityRates: { ...DEFAULT_PRODUCTIVITY },
+  productivityOverrides: {},
 };
 
 function codeFromName(name: string): string {
@@ -140,7 +141,7 @@ export default function NewProjectWizard() {
           crewSize: Number(form.crewSize),
           crewsPerTrade: Number(form.crewsPerTrade) || 1,
           permitWeeks: Number(form.permitWeeks) || null,
-          productivityRates: form.productivityRates,
+          productivityOverrides: form.productivityOverrides,
         }),
       });
       const created = await res.json();
@@ -383,37 +384,17 @@ export default function NewProjectWizard() {
               onClick={() => setShowAdvanced((s) => !s)}
               className="text-sm font-medium text-blue-600"
             >
-              {showAdvanced ? "Hide" : "Show"} advanced productivity rates
+              {showAdvanced ? "Hide" : "Show"} productivity rates
+              {Object.keys(form.productivityOverrides).length > 0
+                ? ` (${Object.keys(form.productivityOverrides).length} changed)`
+                : ""}
             </button>
 
             {showAdvanced && (
-              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                {(
-                  [
-                    ["foundationM3PerDay", "Foundation m³/day"],
-                    ["structureFloorDays", "Structure days/floor"],
-                    ["masonryM2PerDay", "Masonry m²/day"],
-                    ["plasteringM2PerDay", "Plastering m²/day"],
-                    ["flooringM2PerDay", "Flooring m²/day"],
-                    ["mepRoughInDaysPerFloor", "MEP rough-in days/floor"],
-                    ["paintingM2PerDay", "Painting m²/day"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <Field key={key} label={label}>
-                    <input
-                      type="number"
-                      className={inputCls}
-                      value={form.productivityRates[key]}
-                      onChange={(e) =>
-                        set("productivityRates", {
-                          ...form.productivityRates,
-                          [key]: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </Field>
-                ))}
-              </div>
+              <ProductivityRatesEditor
+                value={form.productivityOverrides}
+                onChange={(next) => set("productivityOverrides", next)}
+              />
             )}
 
             <div className="rounded-lg bg-blue-50 p-4 text-sm text-blue-800">

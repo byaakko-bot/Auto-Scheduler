@@ -1,5 +1,7 @@
 "use client";
 
+import { ProductivityRatesEditor } from "@/components/app/ProductivityRatesEditor";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, Loader2, RefreshCw } from "lucide-react";
@@ -26,6 +28,8 @@ export interface ProjectSettings {
   crewSize: number;
   crewsPerTrade: number;
   permitWeeks: number;
+  /** Only the library rate codes changed on this project. */
+  productivityOverrides: Record<string, number>;
   startDate: string;
   targetEndDate: string;
   workingDaysPerWeek: number;
@@ -99,6 +103,7 @@ export function ProjectSettingsForm({
           crewSize: Number(form.crewSize) || 1,
           crewsPerTrade: Number(form.crewsPerTrade) || 1,
           permitWeeks: Number(form.permitWeeks) || null,
+          productivityOverrides: form.productivityOverrides,
           startDate: form.startDate,
           targetEndDate: form.targetEndDate || null,
           workingDaysPerWeek: Number(form.workingDaysPerWeek),
@@ -319,6 +324,18 @@ export function ProjectSettingsForm({
               Calendar weeks of statutory review, converted to working days.
             </p>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Productivity rates</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ProductivityRatesEditor
+            value={form.productivityOverrides}
+            onChange={(next) => set("productivityOverrides", next)}
+          />
         </CardContent>
       </Card>
 

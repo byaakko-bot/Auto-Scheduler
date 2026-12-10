@@ -36,6 +36,8 @@ export default async function ProjectSettingsPage({
           crewSize: project.crewSize,
           crewsPerTrade: project.crewsPerTrade,
           permitWeeks: project.permitWeeks ?? 0,
+          productivityOverrides:
+            (project.productivityOverrides as Record<string, number> | null) ?? {},
           startDate: project.startDate.toISOString().slice(0, 10),
           targetEndDate: project.targetEndDate
             ? project.targetEndDate.toISOString().slice(0, 10)

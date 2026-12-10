@@ -33,6 +33,14 @@ const SCHEDULE_DRIVING = new Set([
   "numberOfFloors",
   "numberOfUnits",
   "numberOfBasements",
+  "numberOfBuildings",
+  // Resourcing drives durations as directly as geometry does: crews divide
+  // quantity-driven work, the consent period is a duration in itself, and a
+  // stated rate replaces a library one.
+  "crewSize",
+  "crewsPerTrade",
+  "permitWeeks",
+  "productivityOverrides",
   "startDate",
   "targetEndDate",
   "workingDaysPerWeek",
@@ -41,6 +49,17 @@ const SCHEDULE_DRIVING = new Set([
   "permitsObtained",
   "procurementPlaced",
 ]);
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Date);
+}
+
+/** Key order is not meaningful in a rate map, so it must not read as a change. */
+function stableJson(v: unknown): string {
+  if (!isPlainObject(v)) return JSON.stringify(v ?? null);
+  const keys = Object.keys(v).sort();
+  return JSON.stringify(keys.map((k) => [k, v[k]]));
+}
 
 export async function PATCH(
   req: Request,
@@ -63,6 +82,11 @@ export async function PATCH(
         const a = value instanceof Date ? value.getTime() : null;
         const b = stored instanceof Date ? stored.getTime() : null;
         return a === b;
+      }
+      // The productivity map is an object, and === would call it changed on
+      // every save, marking the schedule stale for nothing.
+      if (isPlainObject(value) || isPlainObject(stored)) {
+        return stableJson(stored) === stableJson(value);
       }
       // Treat "" and null as equivalent for optional text fields.
       const norm = (v: unknown) => (v === "" || v === null ? null : v);
