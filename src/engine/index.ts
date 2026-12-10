@@ -9,6 +9,11 @@ import { buildScheduleNodes } from "./dependencyBuilder";
 import { calculateTaskDurations } from "./durationCalculator";
 import { solve } from "./cpmSolver";
 import { selectTemplate, templateNameFor } from "./templateSelector";
+import {
+  describeBlockedMonths,
+  isWeatherBlocked,
+  minTempFor,
+} from "./weather";
 import type {
   FeasibilityReport,
   GeneratedSchedule,
@@ -21,9 +26,29 @@ export { raciForPhase, DEFAULT_RACI } from "./raciAssigner";
 export { phaseColor, PHASE_COLORS, METHOD_MODIFIERS } from "./constants";
 export { CircularDependencyError, solve, solveCPM } from "./cpmSolver";
 
+/** Networks whose structure is erected dry rather than poured in place. */
+const DRY_STRUCTURE_TEMPLATES = new Set([
+  "MODULAR",
+  "PRECAST_CONCRETE",
+  "AAC_PANELS",
+  "INDUSTRIAL_STEEL",
+]);
+
 function phaseRank(phase: string): number {
   const idx = PHASE_ORDER.indexOf(phase);
   return idx === -1 ? 999 : idx;
+}
+
+/**
+ * Weather is applied by re-solving, because the allowance depends on the
+ * dates and the dates depend on the allowance. Allowances only grow, so this
+ * settles; the cap is there so a pathological network cannot spin.
+ */
+const MAX_WEATHER_PASSES = 6;
+
+interface WeatherAllowance {
+  days: number;
+  why: string;
 }
 
 // The ScheduleEngine is pure: it accepts inputs and returns a fully-dated,
@@ -36,6 +61,59 @@ export class ScheduleEngine {
       workingWeek: inputs.workingWeek,
       hoursPerDay: inputs.workingHoursPerDay,
     });
+  }
+
+  /**
+   * Working days each activity loses to months its trade cannot work in.
+   *
+   * Counts real working days in the activity's own window, so a trade that
+   * finishes in October loses nothing and one that runs into November loses
+   * only the part that falls there. Mutates the map it is given so growth can
+   * be detected across passes.
+   */
+  private weatherAllowances(
+    tasks: { code: string; phase: string; durationDays: number }[],
+    result: { nodes: { taskId: string; es: number; ef: number }[] },
+    templateName: string,
+    into: Map<string, WeatherAllowance> = new Map()
+  ): Map<string, WeatherAllowance> & { grew: boolean } {
+    const climate = this.inputs.climate;
+    const out = into as Map<string, WeatherAllowance> & { grew: boolean };
+    out.grew = false;
+    if (!climate) return out;
+
+    // A frame that is bolted or craned together is not waiting for anything
+    // to cure, so it is not stopped by the cold the way a poured one is.
+    const isDryStructure = DRY_STRUCTURE_TEMPLATES.has(templateName);
+    const byId = new Map(result.nodes.map((n) => [n.taskId, n]));
+
+    for (const task of tasks) {
+      const node = byId.get(task.code);
+      if (!node || task.durationDays <= 0) continue;
+
+      const minTemp = minTempFor(task.code, task.phase, isDryStructure);
+      if (minTemp === null) continue;
+
+      // Walk the activity's own working days and count the blocked ones.
+      let blocked = 0;
+      for (let offset = node.es; offset < node.ef; offset++) {
+        const day = workingDayDate(this.inputs.startDate, offset, this.calendar);
+        if (isWeatherBlocked(day, minTemp, climate)) blocked++;
+      }
+
+      const previous = out.get(task.code)?.days ?? 0;
+      if (blocked > previous) {
+        out.set(task.code, {
+          days: blocked,
+          why:
+            `${task.phase.toLowerCase()} stops below ${minTemp} °C in ` +
+            `${climate.name}, which rules out ${describeBlockedMonths(minTemp, climate)}`,
+        });
+        out.grew = true;
+      }
+    }
+
+    return out;
   }
 
   generate(): GeneratedSchedule {
@@ -72,11 +150,48 @@ export class ScheduleEngine {
           ) + 1
         : undefined;
 
-    const result = solve(nodes, {
-      deadline,
-      nearCriticalThreshold: this.inputs.nearCriticalThreshold,
-      watchThreshold: this.inputs.watchThreshold,
-    });
+    const solveOnce = (ns: typeof nodes) =>
+      solve(ns, {
+        deadline,
+        nearCriticalThreshold: this.inputs.nearCriticalThreshold,
+        watchThreshold: this.inputs.watchThreshold,
+      });
+
+    let result = solveOnce(nodes);
+
+    // Weather has to be applied after the dates are known, because what a
+    // trade loses to winter depends on when it is scheduled — and extending
+    // it moves the work later, which can expose it to more winter. So this
+    // iterates. Allowances only ever grow, so it settles rather than
+    // oscillating, and it is capped regardless.
+    const weather = this.weatherAllowances(withDurations, result, templateName);
+    if (weather.size > 0) {
+      for (let pass = 0; pass < MAX_WEATHER_PASSES; pass++) {
+        const adjusted = nodes.map((n) => ({
+          ...n,
+          durationDays: n.durationDays + (weather.get(n.taskId)?.days ?? 0),
+        }));
+        result = solveOnce(adjusted);
+        const next = this.weatherAllowances(withDurations, result, templateName, weather);
+        if (!next.grew) break;
+      }
+      // The allowance is deliberately NOT added to durationDays. The work
+      // content is still twenty days of pouring; it is spread across a
+      // five-month shutdown. Folding the two together would report an
+      // activity a planner cannot resource — and the recovery route divides
+      // quantity by duration to size a crew, so it would have derived a gang
+      // of nearly zero men.
+      for (const t of withDurations) {
+        const allowance = weather.get(t.code);
+        if (!allowance || allowance.days === 0) continue;
+        t.weatherDelayDays = allowance.days;
+        t.durationBasis =
+          `${t.durationBasis} The activity spans a further ` +
+          `${allowance.days} working day(s) it cannot work: ${allowance.why}. ` +
+          `Work content is unchanged at ${t.durationDays} day(s).`;
+      }
+    }
+
     const solvedById = new Map(result.nodes.map((n) => [n.taskId, n]));
 
     const start = this.inputs.startDate;
@@ -108,6 +223,7 @@ export class ScheduleEngine {
         color: phaseColor(t.phase),
         quantity: t.quantity,
         quantityUnit: t.quantityUnit,
+        weatherDelayDays: t.weatherDelayDays,
         durationBasis: t.durationBasis,
         quantityDerivation: t.quantityDerivation,
         productivityCode: t.productivityCode,

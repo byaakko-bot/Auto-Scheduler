@@ -6,6 +6,7 @@ import { generateWithinTarget } from "@/engine/fit";
 import { DEFAULT_PRODUCTIVITY } from "@/engine/constants";
 import { overridesFrom, type RateOverrideMap } from "@/engine/productivity";
 import { raciForPhase } from "@/engine/raciAssigner";
+import { climateForCity, projectHolidays } from "@/engine/weather";
 import { titleCase } from "@/lib/utils";
 import type {
   BuildingType,
@@ -57,9 +58,27 @@ export async function POST(
         project.productivityOverrides) as RateOverrideMap | null
     );
 
-    const holidays = await db.publicHoliday.findMany({
+    const storedHolidays = await db.publicHoliday.findMany({
       where: { projectId: project.id },
     });
+
+    // PublicHoliday rows were read here and in the recovery route, and nothing
+    // in the product ever wrote one, so every schedule was built on a calendar
+    // with no statutory holidays in it. Rather than seed rows nobody can edit
+    // yet, the known fixed-date holidays for the project's country are
+    // generated for the years the programme spans and merged with whatever is
+    // stored. Stored rows win, so a planner's own entry is never overwritten.
+    const holidays = projectHolidays(
+      storedHolidays.map((h) => h.date),
+      project.country,
+      project.startDate.getUTCFullYear()
+    );
+
+    // Seasonal working windows, for the one city whose climate is known.
+    // Anywhere else is scheduled as though weather does not exist, which is
+    // what every project did before and is visible as such rather than
+    // silently applying Astana's winter to a job in Dubai.
+    const climate = climateForCity(project.city);
 
     // Separate blocks drive facade quantity — eleven small buildings have far
     // more external wall than one block of the same total area — and govern
@@ -109,7 +128,8 @@ export async function POST(
       targetEndDate: project.targetEndDate ?? undefined,
       workingDaysPerWeek: project.workingDaysPerWeek,
       workingHoursPerDay: project.workingHoursPerDay,
-      holidays: holidays.map((h) => h.date),
+      holidays,
+      climate,
       permitWeeks,
       nearCriticalThreshold: project.nearCriticalThresholdDays,
       watchThreshold: project.watchThresholdDays,

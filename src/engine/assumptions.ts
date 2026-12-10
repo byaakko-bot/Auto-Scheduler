@@ -10,6 +10,11 @@
 // Nothing here is a measured value. Every entry is marked
 // "ASSUMPTION – to be validated" and is listed back to the user.
 
+import {
+  ASTANA_MONTHLY_MEAN_C,
+  KAZAKHSTAN_FIXED_HOLIDAYS,
+} from "./weather";
+
 export const ASSUMPTION_STATUS = "ASSUMPTION – to be validated" as const;
 
 export interface EngineAssumption {
@@ -272,6 +277,36 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     value: `${BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL} working days per level`,
     what: "Irreducible lift cycle per basement level: no crew count goes below it.",
     why: "Taken by analogy from the reinforced-concrete superstructure cycle. Assumes one lift sequence per level, which is optimistic for a deep level cast in two or three lifts.",
+    status: ASSUMPTION_STATUS,
+  },
+  // ── Item 6: seasons and statutory holidays ──
+
+  {
+    code: "ASTANA_CLIMATE",
+    value: ASTANA_MONTHLY_MEAN_C.map((t) => t.toFixed(1)).join(", "),
+    what: "Monthly mean temperatures for Astana, used to decide which months a trade can work in.",
+    why: "Approximate 1991-2020 normals typed into a source file. Published datasets differ by two or three degrees, and several thresholds sit within a degree of April and October, so the working season can move by a whole month depending on whose figures are used. Hard-coded for Astana: any other city is currently treated as having no weather at all.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "WEATHER_THRESHOLDS",
+    value: "earthworks -5 °C, concrete/mortar/membranes/render +5 °C, dry erection -20 °C",
+    what: "The monthly mean below which each trade stops.",
+    why: "Judged, not sourced. Real limits depend on the specification — a concrete mix with accelerators and heated aggregate pours colder than +5 °C, and a contractor with enclosures works through a Kazakh winter at a cost. The engine stops the work rather than pricing the winter measures.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "WEATHER_ON_MONTHLY_MEANS",
+    value: "whole month blocked or open",
+    what: "A trade either works for a whole month or not at all.",
+    why: "A schedule built a year ahead cannot know a Tuesday's weather, so a monthly mean is the honest granularity. It does overstate the edges: early April and late October have workable spells this model throws away, and a mild winter week is not credited.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "KZ_HOLIDAYS_FIXED_ONLY",
+    value: `${KAZAKHSTAN_FIXED_HOLIDAYS.length} fixed dates`,
+    what: "Kazakhstan's fixed-date public holidays are applied as non-working days.",
+    why: "Kurban Ait follows the Hajj and moves each year, so it is missing entirely — roughly one working day a year unaccounted for. Constitution Day on 30 August is included, though sources disagree on whether it is still a non-working day. Neither the weekend-substitution rule nor bridging days is modelled.",
     status: ASSUMPTION_STATUS,
   },
 ];

@@ -104,6 +104,12 @@ export interface ProjectInputs {
    * three-bedroom house three or four, so floor area alone cannot say.
    */
   moduleCount?: number;
+  /**
+   * Seasonal working windows. Absent means weather is not modelled at all,
+   * which is what every project did before and what any location other than
+   * the one hard-coded climate still does.
+   */
+  climate?: import("./weather").Climate;
   /** Project-specific productivity rates overriding the default library. */
   productivityOverrides?: import("./productivity").ProductivityRate[];
   productivityRates: ProductivityRates;
@@ -131,6 +137,8 @@ export interface ProjectInputs {
 }
 
 export interface TaskWithDuration extends TaskTemplate {
+  /** Working days spanned but not worked, because the season shuts the trade out. */
+  weatherDelayDays?: number;
   durationDays: number;
   quantity?: number;
   /** How the duration was derived — shown to the user so a date is defensible. */
@@ -190,6 +198,13 @@ export interface CpmResult {
 }
 
 export interface GeneratedTask {
+  /**
+   * Working days the activity spans but cannot work, because its trade is
+   * shut out by the season. Separate from durationDays on purpose: the work
+   * content does not change when winter interrupts it, and anything sizing a
+   * crew from quantity over duration needs the work content, not the span.
+   */
+  weatherDelayDays?: number;
   code: string;
   name: string;
   phase: string;
