@@ -6,6 +6,8 @@
 // constant — `QuantityTakeoff.assumptions` is surfaced to the user so an
 // estimator can see and override what drove a number.
 
+import { BASEMENT_DEPTH_M } from "./assumptions";
+
 export type QuantityUnit = "m2" | "m3" | "ton" | "ea" | "m";
 
 export interface GeometryInputs {
@@ -158,7 +160,7 @@ export function takeoff(inputs: GeometryInputs): QuantityTakeoff {
   const profile = profileFor(inputs.buildingType);
   const floorHeight = inputs.floorHeightM ?? profile.floorHeightM;
   const aspect = inputs.aspectRatio ?? profile.aspectRatio;
-  const basementDepth = inputs.basementDepthM ?? DEFAULTS.basementDepthM;
+  const basementDepth = inputs.basementDepthM ?? BASEMENT_DEPTH_M;
 
   const buildings = Math.max(inputs.numberOfBuildings, 1);
   const floors = Math.max(inputs.numberOfFloors, 1);
@@ -174,6 +176,11 @@ export function takeoff(inputs: GeometryInputs): QuantityTakeoff {
   const externalWallArea = perimeter * floorHeight * floors * buildings;
   const glazedArea = externalWallArea * profile.glazingRatio;
   const solidWallArea = externalWallArea - glazedArea;
+
+  // Retaining wall face area, per level, across every building. Also the wall
+  // component of basement tanking.
+  const basementWallArea =
+    perimeter * basementDepth * inputs.numberOfBasements * buildings;
 
   const excavationVol =
     totalFootprint *
@@ -202,11 +209,23 @@ export function takeoff(inputs: GeometryInputs): QuantityTakeoff {
     { code: "FORMWORK", quantity: superstructureConcrete * DEFAULTS.formworkM2PerM3, unit: "m2", derivation: `${Math.round(superstructureConcrete)} m³ × ${DEFAULTS.formworkM2PerM3} m²/m³` },
     // With no basement this is a damp-proof membrane under the slab, not full
     // tanking of retaining walls.
+    // Omitted entirely with no basement: there is no wall to measure, and an
+    // item of zero would hand any activity bound to it a one-day duration.
+    ...(inputs.numberOfBasements > 0
+      ? [
+          {
+            code: "BASEMENT_WALLS",
+            quantity: basementWallArea,
+            unit: "m2" as QuantityUnit,
+            derivation: `${Math.round(perimeter)} m perimeter × ${basementDepth} m × ${inputs.numberOfBasements} level(s) × ${buildings} building(s)`,
+          },
+        ]
+      : []),
     {
       code: "WATERPROOFING",
       quantity:
         inputs.numberOfBasements > 0
-          ? totalFootprint + perimeter * basementDepth * inputs.numberOfBasements * buildings
+          ? totalFootprint + basementWallArea
           : totalFootprint * 1.05,
       unit: "m2",
       derivation:

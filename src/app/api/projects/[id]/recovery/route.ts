@@ -70,7 +70,10 @@ export async function GET(
         minDays: cycleFloorDays(
           t.code,
           project.constructionMethod as ConstructionMethod,
-          project.numberOfFloors
+          {
+            numberOfFloors: project.numberOfFloors,
+            numberOfBasements: project.numberOfBasements,
+          }
         ),
       });
     }

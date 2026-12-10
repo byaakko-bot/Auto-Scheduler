@@ -6,6 +6,7 @@
 // Every rate therefore states which it is, and the duration formula multiplies
 // by crew size EXACTLY ONCE, and only when the rate is per-person.
 
+import { BASEMENT_WALL_M2_PER_DAY } from "./assumptions";
 import type { QuantityUnit } from "./quantities";
 
 export type ProductivityBasis = "CREW" | "PERSON";
@@ -113,6 +114,7 @@ export const DEFAULT_RATES: ProductivityRate[] = [
   { code: "FORMWORK", name: "Formwork erect/strike", unit: "m2", crewSize: 6, outputPerDay: 60, basis: "CREW" },
   { code: "CONCRETE_FOUND", name: "Foundation concrete", unit: "m3", crewSize: 6, outputPerDay: 30, basis: "CREW" },
   { code: "CONCRETE_SLAB", name: "Suspended slab concrete", unit: "m3", crewSize: 8, outputPerDay: 80, basis: "CREW" },
+  { code: "CONCRETE_WALL", name: "RC retaining wall", unit: "m2", crewSize: 6, outputPerDay: BASEMENT_WALL_M2_PER_DAY, basis: "CREW", source: "ASSUMPTION – to be validated; formwork, rebar, pour and strike on the wall face" },
   { code: "WATERPROOFING", name: "Tanking / waterproofing", unit: "m2", crewSize: 3, outputPerDay: 120, basis: "CREW", source: "Applied tanking to retaining walls" },
   { code: "SLAB_MEMBRANE", name: "Under-slab damp-proof membrane", unit: "m2", crewSize: 3, outputPerDay: 800, basis: "CREW", source: "Sheet DPM laid over blinding" },
 

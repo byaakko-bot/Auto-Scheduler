@@ -8,7 +8,7 @@ import { PHASE_ORDER, phaseColor } from "./constants";
 import { buildScheduleNodes } from "./dependencyBuilder";
 import { calculateTaskDurations } from "./durationCalculator";
 import { solve } from "./cpmSolver";
-import { selectTemplate } from "./templateSelector";
+import { selectTemplate, templateNameFor } from "./templateSelector";
 import type {
   FeasibilityReport,
   GeneratedSchedule,
@@ -39,13 +39,23 @@ export class ScheduleEngine {
   }
 
   generate(): GeneratedSchedule {
+    // The template name is resolved once and carried through, because some
+    // activity codes mean different things in different networks: F2 is
+    // basement walls in the residential template and holding-down bolts in
+    // the industrial one.
+    const templateName = templateNameFor(
+      this.inputs.buildingType,
+      this.inputs.constructionMethod
+    );
     const template = selectTemplate(
       this.inputs.buildingType,
       this.inputs.constructionMethod,
       { numberOfBasements: this.inputs.numberOfBasements }
     );
 
-    const withDurations = calculateTaskDurations(template, this.inputs);
+    const withDurations = calculateTaskDurations(template, this.inputs, {
+      templateName,
+    });
     const nodes = buildScheduleNodes(withDurations);
 
     // A target end date becomes a real CPM deadline, so activities that cannot

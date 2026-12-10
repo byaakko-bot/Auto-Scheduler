@@ -1,5 +1,6 @@
 import { bindingFor } from "./activityRates";
 import {
+  BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL,
   DEFAULT_PERMIT_WEEKS,
   calendarWeeksToWorkingDays,
   workingDaysInWeek,
@@ -96,8 +97,14 @@ function computeDuration(
       return Math.ceil(foundationConcreteM3 / pr.foundationM3PerDay);
     }
 
+    // Only reached if the RC walling rate is missing from the library, in
+    // which case the activity is flagged "productivity not configured". Still
+    // scaled by level, so the fallback is at least not flat.
     case "BASEMENT_WALLS":
-      return Math.max(14, Math.round(21 * structureFactor));
+      return (
+        Math.max(14, Math.round(21 * structureFactor)) *
+        Math.max(inputs.numberOfBasements, 1)
+      );
 
     case "WATERPROOFING":
       return 10;
@@ -200,6 +207,10 @@ function computeQuantity(
   switch (template.durationFormula) {
     case "EARTHWORKS":
       return Math.round(totalAreaSqm * 1.5 * Math.max(inputs.numberOfBasements, 1));
+    case "BASEMENT_WALLS":
+      return Math.round(
+        perimeter(totalAreaSqm, numberOfFloors) * 3.5 * inputs.numberOfBasements
+      );
     case "FOUNDATIONS":
       return Math.round(totalAreaSqm * 0.35);
     case "EXTERNAL_WALLS":
@@ -239,15 +250,51 @@ function titleCasePhase(phase: string): string {
   return phase.charAt(0) + phase.slice(1).toLowerCase().replace(/_/g, " ");
 }
 
+/** Which activity network the durations are being resolved for. */
+export interface DurationContext {
+  templateName: "RC_RESIDENTIAL" | "INDUSTRIAL_STEEL";
+}
+
+/**
+ * Explains a duration that a curing cycle governs rather than labour.
+ *
+ * The two cycles are not the same thing and must not claim to be: the frame
+ * goes up floor by floor on the superstructure method's cycle, the basement
+ * goes down level by level on a reinforced-concrete lift cycle regardless of
+ * what the frame above is made of.
+ */
+function cycleBasis(
+  activityCode: string,
+  inputs: ProjectInputs,
+  cycleFloor: number,
+  rateDrivenDays: number
+): string {
+  if (activityCode === "F2") {
+    return (
+      `${inputs.numberOfBasements} basement level(s) x ` +
+      `${BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL} day reinforced-concrete lift cycle = ` +
+      `${cycleFloor} working days. Cycle-governed: the walling rate alone would ` +
+      `give ${rateDrivenDays} days, but each lift must cure before the formwork ` +
+      `is struck and the next is set, and crews cannot compress curing.`
+    );
+  }
+  return (
+    `${inputs.numberOfFloors} floor(s) x ` +
+    `${STRUCTURE_CYCLE_DAYS_PER_FLOOR[inputs.constructionMethod]} day structural ` +
+    `cycle = ${cycleFloor} working days. Cycle-governed: the pour rate alone ` +
+    `would give ${rateDrivenDays} days, but each floor must cure before ` +
+    `the next can start, and crews cannot compress curing.`
+  );
+}
+
 function cycleConstrainedDays(
   activityCode: string,
   inputs: ProjectInputs
 ): number {
-  return cycleFloorDays(
-    activityCode,
-    inputs.constructionMethod,
-    inputs.numberOfFloors
-  );
+  return cycleFloorDays(activityCode, inputs.constructionMethod, {
+    numberOfFloors: inputs.numberOfFloors,
+    numberOfBasements: inputs.numberOfBasements,
+  });
 }
 
 /**
@@ -260,7 +307,8 @@ function cycleConstrainedDays(
  */
 export function calculateTaskDurations(
   template: TaskTemplate[],
-  inputs: ProjectInputs
+  inputs: ProjectInputs,
+  context: DurationContext
 ): TaskWithDuration[] {
   const quantities = takeoff({
     grossFloorAreaSqm: inputs.totalAreaSqm,
@@ -293,7 +341,10 @@ export function calculateTaskDurations(
       task.code,
       inputs.constructionMethod,
       inputs.buildingType,
-      { numberOfBasements: inputs.numberOfBasements }
+      {
+        numberOfBasements: inputs.numberOfBasements,
+        templateName: context.templateName,
+      }
     );
     if (binding) {
       const rate = lookup(binding.rateCode);
@@ -321,11 +372,7 @@ export function calculateTaskDurations(
           quantity: Math.round(item.quantity),
           quantityUnit: item.unit,
           durationBasis: cycleGoverned
-            ? `${inputs.numberOfFloors} floor(s) x ` +
-              `${STRUCTURE_CYCLE_DAYS_PER_FLOOR[inputs.constructionMethod]} day structural ` +
-              `cycle = ${cycleFloor} working days. Cycle-governed: the pour rate alone ` +
-              `would give ${result.durationDays} days, but each floor must cure before ` +
-              `the next can start, and crews cannot compress curing.`
+            ? cycleBasis(task.code, inputs, cycleFloor, result.durationDays)
             : result.explanation,
           quantityDerivation: item.derivation,
           productivityCode: rate.code,

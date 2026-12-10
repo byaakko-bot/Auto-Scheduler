@@ -57,6 +57,17 @@ const INDUSTRIAL_TYPES = new Set(["INDUSTRIAL_WAREHOUSE", "INFRASTRUCTURE"]);
 export interface BindingContext {
   /** Below slab level there is nothing to tank, so F3 changes trade. */
   numberOfBasements?: number;
+  /**
+   * Which activity network is in play.
+   *
+   * Required for F2, because the code means different things in the two
+   * templates: basement walls in the residential network, holding-down bolts
+   * for the steel frame in the industrial one. Binding on the code alone would
+   * price a shed's anchor bolts as retaining wall. Building type is not enough
+   * to tell them apart — a steel-framed office also uses the industrial
+   * network.
+   */
+  templateName?: "RC_RESIDENTIAL" | "INDUSTRIAL_STEEL";
 }
 
 export function bindingFor(
@@ -86,6 +97,13 @@ export function bindingFor(
   if (activityCode === "SC1" && industrial) {
     return { rateCode: "INDUSTRIAL_SLAB", quantityCode: "SCREED" };
   }
+  // Basement walls, and only in the residential network.
+  if (activityCode === "F2") {
+    return context.templateName === "RC_RESIDENTIAL"
+      ? { rateCode: "CONCRETE_WALL", quantityCode: "BASEMENT_WALLS" }
+      : undefined;
+  }
+
   // Sheet membrane rolled out over a slab, not applied tanking on walls.
   // True of a shed by default, and true of any building with no basement:
   // tanking at 120 m²/day is a brush-applied system for retaining walls, and

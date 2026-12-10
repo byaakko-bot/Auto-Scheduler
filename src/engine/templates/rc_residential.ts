@@ -118,8 +118,24 @@ export function rcResidentialFor(numberOfBasements: number): TaskTemplate[] {
     // Below slab level there is nothing to tank. What remains is a sheet
     // damp-proof membrane over the footprint, which is a different trade at a
     // different rate — see NO_BASEMENT_SLAB_DPM in assumptions.ts.
+    //
+    // It also changes place in the sequence. Tanking is applied to the outside
+    // of retaining walls that must already exist, so with a basement it
+    // follows them. A damp-proof membrane is rolled out on the blinding and
+    // then concreted over, so it precedes the pour: excavate, lay membrane,
+    // cast slab. The direct excavation link on F1 becomes redundant once F3
+    // sits between them.
     if (next.code === "F3") {
       next.name = "Under-Slab Damp-Proof Membrane";
+      next.predecessors = [{ code: "E1", type: "FS", lag: 0 }];
+      return next;
+    }
+
+    if (next.code === "F1") {
+      next.predecessors = next.predecessors.map((p) =>
+        p.code === "E1" ? { ...p, code: "F3" } : p
+      );
+      return next;
     }
 
     // Re-pointing can collide with a link that already targets F1, so keep

@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from "vitest";
 import { ScheduleEngine } from "../index";
-import { DEFAULT_PRODUCTIVITY } from "../constants";
+import { DEFAULT_PRODUCTIVITY, cycleFloorDays } from "../constants";
+import { BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL } from "../assumptions";
 import { selectTemplate } from "../templateSelector";
 import type { BuildingType, ConstructionMethod, ProjectInputs } from "../types";
 
@@ -62,10 +63,12 @@ describe("a building with no basement has no basement walls", () => {
     expect(predsOf(s, "ST1")).not.toContain("F2");
   });
 
-  it("hangs the membrane off the foundations, not off a missing task", () => {
+  // Where the membrane sits in the sequence is asserted separately below; here
+  // the point is only that it is still attached to something that exists.
+  it("does not leave the membrane pointing at a removed task", () => {
     const s = generate();
-    expect(predsOf(s, "F3")).toContain("F1");
     expect(predsOf(s, "F3")).not.toContain("F2");
+    expect(predsOf(s, "F3").length).toBeGreaterThan(0);
   });
 
   // buildScheduleNodes drops links whose target is absent, silently. A task
@@ -122,6 +125,147 @@ describe("a building with no basement has no basement walls", () => {
       expect(f2, `${basements} basement(s)`).toBeDefined();
       expect(f2!.name).toBe("Holding-Down Bolts & Grouting");
     }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// 1b. A damp-proof membrane goes under the slab, not after it
+// ─────────────────────────────────────────────────────────────────────
+
+describe("the membrane is laid before the slab is poured", () => {
+  it("runs excavation -> membrane -> foundations when there is no basement", () => {
+    const s = generate();
+    expect(predsOf(s, "F3")).toEqual(["E1"]);
+    expect(predsOf(s, "F1")).toContain("F3");
+    // The direct E1 link is now redundant: F3 already waits on it.
+    expect(predsOf(s, "F1")).not.toContain("E1");
+  });
+
+  it("finishes the membrane before the pour starts", () => {
+    const s = generate();
+    expect(task(s, "F3")!.plannedEndDate.getTime()).toBeLessThan(
+      task(s, "F1")!.plannedStartDate.getTime()
+    );
+  });
+
+  // Tanking a basement is the opposite case: it is applied to the outside of
+  // retaining walls that have to exist first.
+  it("still tanks the basement after the walls are cast", () => {
+    const s = generate({ numberOfBasements: 1 });
+    expect(predsOf(s, "F3")).toEqual(["F2"]);
+    expect(predsOf(s, "F1")).toContain("E1");
+    expect(task(s, "F3")!.plannedStartDate.getTime()).toBeGreaterThan(
+      task(s, "F2")!.plannedStartDate.getTime()
+    );
+  });
+
+  it("keeps the building permit gating the foundations either way", () => {
+    for (const numberOfBasements of [0, 1]) {
+      expect(
+        predsOf(generate({ numberOfBasements }), "F1"),
+        `${numberOfBasements} basement(s)`
+      ).toContain("P2");
+    }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// 1c. Basement walls scale with the number of levels
+// ─────────────────────────────────────────────────────────────────────
+
+describe("basement walls scale with depth", () => {
+  // The defect: BASEMENT_WALLS was max(14, 21 x structureFactor) — no
+  // reference to basement count at all, so two levels of retaining wall took
+  // exactly as long as one.
+  it("takes longer for two levels than for one", () => {
+    const one = task(generate({ numberOfBasements: 1 }), "F2")!.durationDays;
+    const two = task(generate({ numberOfBasements: 2 }), "F2")!.durationDays;
+    expect(two).toBeGreaterThan(one);
+    expect(two / one).toBeGreaterThan(1.8);
+    expect(two / one).toBeLessThan(2.2);
+  });
+
+  it("is driven by wall area, not by a fixed figure", () => {
+    const f2 = task(generate({ numberOfBasements: 1 }), "F2")!;
+    expect(f2.productivityCode).toBe("CONCRETE_WALL");
+    expect(f2.quantityUnit).toBe("m2");
+    expect(f2.quantity).toBeGreaterThan(0);
+  });
+
+  it("measures twice the wall area for twice the levels", () => {
+    const one = task(generate({ numberOfBasements: 1 }), "F2")!.quantity!;
+    const two = task(generate({ numberOfBasements: 2 }), "F2")!.quantity!;
+    expect(two / one).toBeCloseTo(2, 1);
+  });
+
+  it("scales with the number of separate buildings", () => {
+    const oneBuilding = task(
+      generate({ numberOfBasements: 1, numberOfBuildings: 1 }),
+      "F2"
+    )!.quantity!;
+    const twelve = task(
+      generate({ numberOfBasements: 1, numberOfBuildings: 12 }),
+      "F2"
+    )!.quantity!;
+    expect(twelve).toBeGreaterThan(oneBuilding);
+  });
+
+  it("explains the derivation instead of claiming a lead time", () => {
+    const basis = task(generate({ numberOfBasements: 1 }), "F2")!.durationBasis ?? "";
+    expect(basis).not.toMatch(/lead-time/i);
+    expect(basis).toMatch(/m2/i);
+  });
+
+  // Each level is a formwork-rebar-pour-cure-strike lift. Labour does not
+  // compress curing, so crews cannot take it below the cycle.
+  it("never goes below the lift cycle however many crews are assigned", () => {
+    for (const numberOfBasements of [1, 2]) {
+      const f2 = task(
+        generate({ numberOfBasements, crews: 20 }),
+        "F2"
+      )!;
+      expect(f2.durationDays, `${numberOfBasements} level(s)`).toBe(
+        BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL * numberOfBasements
+      );
+    }
+  });
+
+  it("reports the same floor to the recovery planner", () => {
+    // Recovery reads this helper to clamp what it may promise. If it returned
+    // zero for F2, recovery would offer compression the generator refuses.
+    expect(
+      cycleFloorDays("F2", "AAC_PANELS", {
+        numberOfFloors: 2,
+        numberOfBasements: 2,
+      })
+    ).toBe(BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL * 2);
+  });
+
+  // A basement is cast in reinforced concrete whatever the frame above it is.
+  it("does not take the superstructure method's cycle", () => {
+    const rc = task(
+      generate({ numberOfBasements: 1, constructionMethod: "REINFORCED_CONCRETE", crews: 20 }),
+      "F2"
+    )!.durationDays;
+    const timber = task(
+      generate({ numberOfBasements: 1, constructionMethod: "TIMBER_FRAME", crews: 20 }),
+      "F2"
+    )!.durationDays;
+    expect(timber).toBe(rc);
+  });
+
+  it("leaves the industrial template's holding-down bolts fixed", () => {
+    const s = new ScheduleEngine(
+      reference({
+        buildingType: "INDUSTRIAL_WAREHOUSE" as BuildingType,
+        constructionMethod: "STEEL_FRAME" as ConstructionMethod,
+        numberOfBasements: 1,
+      })
+    ).generate();
+    const f2 = s.tasks.find((t) => t.code === "F2")!;
+    expect(f2.name).toBe("Holding-Down Bolts & Grouting");
+    expect(f2.durationDays).toBe(10);
+    expect(f2.productivityCode).toBeUndefined();
   });
 });
 

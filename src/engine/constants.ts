@@ -1,3 +1,4 @@
+import { BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL } from "./assumptions";
 import type { ConstructionMethod, ProductivityRates } from "./types";
 
 // Appendix B — phase colour coding (hex).
@@ -70,20 +71,44 @@ export const STRUCTURE_CYCLE_DAYS_PER_FLOOR: Record<ConstructionMethod, number> 
 };
 
 /** Activities governed by a repeating cycle rather than by labour applied. */
-export const CYCLE_CONSTRAINED_ACTIVITIES = new Set(["ST1"]);
+export const CYCLE_CONSTRAINED_ACTIVITIES = new Set(["ST1", "F2"]);
+
+/** Geometry a cycle depends on. Both fields are required: see below. */
+export interface CycleGeometry {
+  numberOfFloors: number;
+  numberOfBasements: number;
+}
 
 /**
  * Irreducible duration for a cycle-governed activity, in working days.
+ *
  * Shared by the duration calculator and the recovery planner so recovery can
  * never promise a saving the generator would refuse to deliver.
+ *
+ * `numberOfBasements` is not optional. Defaulting it would silently return a
+ * floor of zero for basement walls, and a zero floor is exactly how recovery
+ * comes to offer compression that curing makes impossible.
  */
 export function cycleFloorDays(
   activityCode: string,
   method: ConstructionMethod,
-  numberOfFloors: number
+  geometry: CycleGeometry
 ): number {
   if (!CYCLE_CONSTRAINED_ACTIVITIES.has(activityCode)) return 0;
-  return Math.max(numberOfFloors, 1) * (STRUCTURE_CYCLE_DAYS_PER_FLOOR[method] ?? 0);
+
+  // A basement is cast in reinforced concrete whatever the frame above it is,
+  // so it does not inherit the superstructure method's cycle.
+  if (activityCode === "F2") {
+    return (
+      Math.max(geometry.numberOfBasements, 0) *
+      BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL
+    );
+  }
+
+  return (
+    Math.max(geometry.numberOfFloors, 1) *
+    (STRUCTURE_CYCLE_DAYS_PER_FLOOR[method] ?? 0)
+  );
 }
 
 export const DEFAULT_PRODUCTIVITY: ProductivityRates = {

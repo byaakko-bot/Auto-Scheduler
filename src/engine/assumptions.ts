@@ -31,6 +31,32 @@ export interface EngineAssumption {
  */
 export const DEFAULT_PERMIT_WEEKS = 6;
 
+/** Excavation depth per basement level, floor to floor. */
+export const BASEMENT_DEPTH_M = 3.5;
+
+/**
+ * Whole-crew output for reinforced-concrete retaining wall, measured on the
+ * wall face: formwork, reinforcement, pour and strike as one cycle.
+ *
+ * The library had no RC walling rate at all, which is why basement walls were
+ * a flat 21 days times a method factor and took the same time at two levels as
+ * at one.
+ */
+export const BASEMENT_WALL_M2_PER_DAY = 30;
+
+/**
+ * Irreducible time per basement level, in working days.
+ *
+ * A retaining wall is cast in lifts, and each lift has to cure before the
+ * formwork is struck and the next is set. Labour does not compress curing, so
+ * no crew count takes a level below this — the same reasoning as the
+ * superstructure cycle, applied downwards.
+ *
+ * Deliberately NOT taken from the superstructure method: a basement is
+ * reinforced concrete whether the frame above it is timber, steel or modular.
+ */
+export const BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL = 10;
+
 // ─── Calendar / working-time conversions ───────────────────────────
 
 /**
@@ -106,10 +132,31 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     status: ASSUMPTION_STATUS,
   },
   {
-    code: "DPM_FOLLOWS_FOUNDATIONS",
-    value: "F3 after F1 (finish-to-start)",
-    what: "With no basement the membrane is sequenced after the foundations.",
-    why: "Specified in the Phase 1 brief to avoid an orphaned activity. Physically a DPM is laid on blinding BEFORE the slab is poured, so this ordering is wrong on site and should be reviewed.",
+    code: "DPM_PRECEDES_SLAB",
+    value: "E1 -> F3 -> F1",
+    what: "With no basement the membrane is laid after excavation and before the slab pour.",
+    why: "Correct sequence on site, but the blinding layer the DPM is laid on is not modelled as its own activity — its time is absorbed into excavation.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "BASEMENT_DEPTH_M",
+    value: `${BASEMENT_DEPTH_M} m per level`,
+    what: "Floor-to-floor depth of a basement level. Drives excavation volume, tanking area and now basement wall area.",
+    why: "A single figure for every building type. A car park level and a plant room are not the same height.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "BASEMENT_WALL_M2_PER_DAY",
+    value: `${BASEMENT_WALL_M2_PER_DAY} m²/day per crew`,
+    what: "Reinforced-concrete retaining wall output, measured on the wall face, covering formwork, reinforcement, pour and strike.",
+    why: "Invented for this fix — the library had no RC walling rate. Needs a planner's figure, and it should probably vary with wall thickness and whether the formwork is proprietary panel or traditional.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL",
+    value: `${BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL} working days per level`,
+    what: "Irreducible lift cycle per basement level: no crew count goes below it.",
+    why: "Taken by analogy from the reinforced-concrete superstructure cycle. Assumes one lift sequence per level, which is optimistic for a deep level cast in two or three lifts.",
     status: ASSUMPTION_STATUS,
   },
 ];
