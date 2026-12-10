@@ -1,6 +1,18 @@
 import type { BuildingType, ConstructionMethod, TaskTemplate } from "./types";
-import { RC_RESIDENTIAL } from "./templates/rc_residential";
+import { RC_RESIDENTIAL, rcResidentialFor } from "./templates/rc_residential";
 import { INDUSTRIAL_STEEL } from "./templates/industrial_steel";
+
+/**
+ * Project facts that change which activities exist, not just how long they
+ * take.
+ *
+ * Deliberately not optional. Defaulting a missing basement count to zero is
+ * how a basement project would silently lose its retaining walls, which is the
+ * mirror image of the defect this replaced.
+ */
+export interface TemplateContext {
+  numberOfBasements: number;
+}
 
 // Building type decides the activity network; construction method then tunes
 // the rates and the envelope trade within it.
@@ -45,16 +57,19 @@ export function templateNameFor(
 
 export function selectTemplate(
   buildingType: BuildingType,
-  method: ConstructionMethod
+  method: ConstructionMethod,
+  context: TemplateContext
 ): TaskTemplate[] {
-  const template =
-    templateNameFor(buildingType, method) === "INDUSTRIAL_STEEL"
-      ? INDUSTRIAL_STEEL
-      : RC_RESIDENTIAL;
+  // F2 means different things in the two templates: basement walls in the
+  // residential network, holding-down bolts for the steel frame in the
+  // industrial one. Only the residential network varies with basement count.
+  if (templateNameFor(buildingType, method) === "INDUSTRIAL_STEEL") {
+    return INDUSTRIAL_STEEL.map((t) => ({
+      ...t,
+      predecessors: t.predecessors.map((p) => ({ ...p })),
+    }));
+  }
 
-  // Return a deep-ish copy so the engine never mutates the source template.
-  return template.map((t) => ({
-    ...t,
-    predecessors: t.predecessors.map((p) => ({ ...p })),
-  }));
+  // Already returns fresh objects, so the engine never mutates the source.
+  return rcResidentialFor(context.numberOfBasements);
 }

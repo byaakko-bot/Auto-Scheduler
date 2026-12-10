@@ -41,7 +41,8 @@ export class ScheduleEngine {
   generate(): GeneratedSchedule {
     const template = selectTemplate(
       this.inputs.buildingType,
-      this.inputs.constructionMethod
+      this.inputs.constructionMethod,
+      { numberOfBasements: this.inputs.numberOfBasements }
     );
 
     const withDurations = calculateTaskDurations(template, this.inputs);

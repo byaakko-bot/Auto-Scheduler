@@ -2,6 +2,10 @@ import type { TaskTemplate } from "../types";
 
 // Reinforced-concrete residential template.
 // Predecessors reference other task `code`s in this same template.
+//
+// This array is the full network, basement included. A project with no
+// basement gets the reduced network from `rcResidentialFor` below — do not
+// read this constant directly in the engine.
 export const RC_RESIDENTIAL: TaskTemplate[] = [
   // ── DESIGN ────────────────────────────────────────────────
   { code: "D1", name: "Schematic Design", phase: "DESIGN", durationFormula: "SCHEMATIC_DESIGN", predecessors: [] },
@@ -86,3 +90,48 @@ export const RC_RESIDENTIAL: TaskTemplate[] = [
   { code: "HO2", name: "Final Handover", phase: "HANDOVER", durationFormula: "HANDOVER", predecessors: [{ code: "HO1", type: "FS", lag: 0 }] },
   { code: "M_COMPLETE", name: "Practical Completion", phase: "HANDOVER", durationFormula: "FIXED", defaultDays: 0, isMilestone: true, predecessors: [{ code: "HO2", type: "FS", lag: 0 }] },
 ];
+
+/**
+ * The residential network for a given number of basement levels.
+ *
+ * A house with no basement has no basement walls, and the engine was carrying
+ * F2 regardless: sixteen working days of retaining wall, on the critical path,
+ * under a two-storey house with no excavation below slab level.
+ *
+ * Deleting an activity is not enough on its own. `buildScheduleNodes` drops a
+ * dependency whose target is missing without raising anything, so removing F2
+ * while ST1 and F3 still pointed at it would have left both with no
+ * predecessor at all — floating to day one and quietly reordering the job.
+ * Everything that referenced F2 is therefore re-pointed at F1.
+ */
+export function rcResidentialFor(numberOfBasements: number): TaskTemplate[] {
+  const clone = (t: TaskTemplate): TaskTemplate => ({
+    ...t,
+    predecessors: t.predecessors.map((p) => ({ ...p })),
+  });
+
+  if (numberOfBasements > 0) return RC_RESIDENTIAL.map(clone);
+
+  return RC_RESIDENTIAL.filter((t) => t.code !== "F2").map((t) => {
+    const next = clone(t);
+
+    // Below slab level there is nothing to tank. What remains is a sheet
+    // damp-proof membrane over the footprint, which is a different trade at a
+    // different rate — see NO_BASEMENT_SLAB_DPM in assumptions.ts.
+    if (next.code === "F3") {
+      next.name = "Under-Slab Damp-Proof Membrane";
+    }
+
+    // Re-pointing can collide with a link that already targets F1, so keep
+    // the longest lag per (predecessor, type) rather than emitting a duplicate.
+    const byKey = new Map<string, (typeof next.predecessors)[number]>();
+    for (const p of next.predecessors) {
+      const link = p.code === "F2" ? { ...p, code: "F1" } : p;
+      const key = `${link.code}:${link.type}`;
+      const existing = byKey.get(key);
+      if (!existing || link.lag > existing.lag) byKey.set(key, link);
+    }
+    next.predecessors = [...byKey.values()];
+    return next;
+  });
+}

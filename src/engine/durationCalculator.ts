@@ -1,5 +1,10 @@
 import { bindingFor } from "./activityRates";
 import {
+  DEFAULT_PERMIT_WEEKS,
+  calendarWeeksToWorkingDays,
+  workingDaysInWeek,
+} from "./assumptions";
+import {
   METHOD_MODIFIERS,
   STRUCTURE_CYCLE_DAYS_PER_FLOOR,
   cycleFloorDays,
@@ -55,8 +60,15 @@ function computeDuration(
     case "INTERIOR_DESIGN":
       return Math.round(totalAreaSqm / 500) + 20;
 
+    // An authority's review clock runs on calendar time: it does not stop
+    // because the site is closed at the weekend. Multiplying weeks by seven
+    // and handing that to the solver as a working-day count turned a six-week
+    // consent into eight and a half calendar weeks on a five-day week.
     case "PERMIT_APPROVAL":
-      return inputs.permitWeeks ? inputs.permitWeeks * 7 : 42;
+      return calendarWeeksToWorkingDays(
+        inputs.permitWeeks ?? DEFAULT_PERMIT_WEEKS,
+        workingDaysInWeek(inputs)
+      );
 
     case "BUILDING_PERMIT":
       return 21;
@@ -280,7 +292,8 @@ export function calculateTaskDurations(
     const binding = bindingFor(
       task.code,
       inputs.constructionMethod,
-      inputs.buildingType
+      inputs.buildingType,
+      { numberOfBasements: inputs.numberOfBasements }
     );
     if (binding) {
       const rate = lookup(binding.rateCode);
@@ -336,7 +349,35 @@ export function calculateTaskDurations(
       ...task,
       durationDays: Math.max(raw, task.minDays ?? 1),
       quantity: computeQuantity(task, inputs),
-      durationBasis: "Lead-time / approval driven; not quantity based",
+      durationBasis: basisFor(task, inputs, Math.max(raw, task.minDays ?? 1)),
     };
   });
+}
+
+/**
+ * Explanation for a duration that no quantity drives.
+ *
+ * A date a planner cannot account for is a date they will not defend, so an
+ * activity measured in calendar time says so, and says what it became in
+ * working days.
+ */
+function basisFor(
+  task: TaskTemplate,
+  inputs: ProjectInputs,
+  durationDays: number
+): string {
+  if (task.durationFormula === "PERMIT_APPROVAL") {
+    const weeks = inputs.permitWeeks ?? DEFAULT_PERMIT_WEEKS;
+    const perWeek = workingDaysInWeek(inputs);
+    const defaulted =
+      inputs.permitWeeks === undefined
+        ? ` (project states no consent period; ${DEFAULT_PERMIT_WEEKS} weeks assumed)`
+        : "";
+    return (
+      `${weeks} calendar weeks of statutory review = ${durationDays} working ` +
+      `days on a ${perWeek}-day week. The authority's clock runs on calendar ` +
+      `time, so adding crews cannot shorten it.${defaulted}`
+    );
+  }
+  return "Lead-time / approval driven; not quantity based";
 }

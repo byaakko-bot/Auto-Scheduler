@@ -54,10 +54,16 @@ const STRUCTURE_BY_METHOD: Partial<Record<ConstructionMethod, ActivityRateBindin
 
 const INDUSTRIAL_TYPES = new Set(["INDUSTRIAL_WAREHOUSE", "INFRASTRUCTURE"]);
 
+export interface BindingContext {
+  /** Below slab level there is nothing to tank, so F3 changes trade. */
+  numberOfBasements?: number;
+}
+
 export function bindingFor(
   activityCode: string,
   method: ConstructionMethod,
-  buildingType?: string
+  buildingType?: string,
+  context: BindingContext = {}
 ): ActivityRateBinding | undefined {
   const industrial = INDUSTRIAL_TYPES.has(buildingType ?? "");
 
@@ -81,7 +87,13 @@ export function bindingFor(
     return { rateCode: "INDUSTRIAL_SLAB", quantityCode: "SCREED" };
   }
   // Sheet membrane rolled out over a slab, not applied tanking on walls.
-  if (activityCode === "F3" && industrial) {
+  // True of a shed by default, and true of any building with no basement:
+  // tanking at 120 m²/day is a brush-applied system for retaining walls, and
+  // charging a house's ground-bearing slab at that rate is six times too slow.
+  if (
+    activityCode === "F3" &&
+    (industrial || (context.numberOfBasements ?? 0) === 0)
+  ) {
     return { rateCode: "SLAB_MEMBRANE", quantityCode: "WATERPROOFING" };
   }
   return BASE_BINDINGS[activityCode];
