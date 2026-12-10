@@ -83,6 +83,7 @@ describe("a building with no basement has no basement walls", () => {
     for (const basements of [0, 1, 2]) {
       const template = selectTemplate("RESIDENTIAL_HOUSE", "AAC_PANELS", {
         numberOfBasements: basements,
+        numberOfFloors: 2,
       });
       const codes = new Set(template.map((t) => t.code));
       const broken = template.flatMap((t) =>
@@ -95,7 +96,7 @@ describe("a building with no basement has no basement walls", () => {
   });
 
   it("still builds basement walls when there is a basement", () => {
-    const s = generate({ numberOfBasements: 1 });
+    const s = generate({ numberOfBasements: 1, numberOfFloors: 2 });
     expect(task(s, "F2")).toBeDefined();
     expect(predsOf(s, "ST1")).toContain("F2");
   });
@@ -108,13 +109,13 @@ describe("a building with no basement has no basement walls", () => {
   });
 
   it("measures applied tanking when there is a basement", () => {
-    const s = generate({ numberOfBasements: 1 });
+    const s = generate({ numberOfBasements: 1, numberOfFloors: 2 });
     expect(task(s, "F3")!.productivityCode).toBe("WATERPROOFING");
   });
 
   it("does not describe a slab membrane as basement waterproofing", () => {
     expect(task(generate(), "F3")!.name).not.toMatch(/basement/i);
-    expect(task(generate({ numberOfBasements: 1 }), "F3")!.name).toMatch(
+    expect(task(generate({ numberOfBasements: 1, numberOfFloors: 2 }), "F3")!.name).toMatch(
       /basement/i
     );
   });
@@ -125,6 +126,7 @@ describe("a building with no basement has no basement walls", () => {
     for (const basements of [0, 1]) {
       const template = selectTemplate("INDUSTRIAL_WAREHOUSE", "STEEL_FRAME", {
         numberOfBasements: basements,
+        numberOfFloors: 2,
       });
       const f2 = template.find((t) => t.code === "F2");
       expect(f2, `${basements} basement(s)`).toBeDefined();
@@ -156,7 +158,7 @@ describe("the membrane is laid before the slab is poured", () => {
   // Tanking a basement is the opposite case: it is applied to the outside of
   // retaining walls that have to exist first.
   it("still tanks the basement after the walls are cast", () => {
-    const s = generate({ numberOfBasements: 1 });
+    const s = generate({ numberOfBasements: 1, numberOfFloors: 2 });
     expect(predsOf(s, "F3")).toEqual(["F2"]);
     expect(predsOf(s, "F1")).toContain("E1");
     expect(task(s, "F3")!.plannedStartDate.getTime()).toBeGreaterThan(
@@ -183,23 +185,23 @@ describe("basement walls scale with depth", () => {
   // reference to basement count at all, so two levels of retaining wall took
   // exactly as long as one.
   it("takes longer for two levels than for one", () => {
-    const one = task(generate({ numberOfBasements: 1 }), "F2")!.durationDays;
-    const two = task(generate({ numberOfBasements: 2 }), "F2")!.durationDays;
+    const one = task(generate({ numberOfBasements: 1, numberOfFloors: 2 }), "F2")!.durationDays;
+    const two = task(generate({ numberOfBasements: 2, numberOfFloors: 2 }), "F2")!.durationDays;
     expect(two).toBeGreaterThan(one);
     expect(two / one).toBeGreaterThan(1.8);
     expect(two / one).toBeLessThan(2.2);
   });
 
   it("is driven by wall area, not by a fixed figure", () => {
-    const f2 = task(generate({ numberOfBasements: 1 }), "F2")!;
+    const f2 = task(generate({ numberOfBasements: 1, numberOfFloors: 2 }), "F2")!;
     expect(f2.productivityCode).toBe("CONCRETE_WALL");
     expect(f2.quantityUnit).toBe("m2");
     expect(f2.quantity).toBeGreaterThan(0);
   });
 
   it("measures twice the wall area for twice the levels", () => {
-    const one = task(generate({ numberOfBasements: 1 }), "F2")!.quantity!;
-    const two = task(generate({ numberOfBasements: 2 }), "F2")!.quantity!;
+    const one = task(generate({ numberOfBasements: 1, numberOfFloors: 2 }), "F2")!.quantity!;
+    const two = task(generate({ numberOfBasements: 2, numberOfFloors: 2 }), "F2")!.quantity!;
     expect(two / one).toBeCloseTo(2, 1);
   });
 
@@ -251,12 +253,17 @@ describe("basement walls scale with depth", () => {
     // Recovery reads this helper to clamp what it may promise. If it returned
     // zero for F2, recovery would offer compression the generator refuses.
     expect(
-      cycleFloorDays("F2", "AAC_PANELS", {
-        numberOfFloors: 2,
-        numberOfBasements: 2,
-        numberOfBuildings: 1,
-        crews: 1,
-      })
+      cycleFloorDays(
+        "F2",
+        "AAC_PANELS",
+        {
+          numberOfFloors: 2,
+          numberOfBasements: 2,
+          numberOfBuildings: 1,
+          crews: 1,
+        },
+        "AAC_PANELS"
+      )
     ).toBe(BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL * 2);
   });
 
@@ -317,8 +324,9 @@ describe("rate overrides reach the schedule", () => {
   });
 
   it("halves the output and the work takes twice as long", () => {
-    const base = task(generate(), "PL1")!;
-    const slower = task(generate(rates({ PLASTER: 30 })), "PL1")!;
+    const rc = { constructionMethod: "REINFORCED_CONCRETE" as ConstructionMethod };
+    const base = task(generate(rc), "PL1")!;
+    const slower = task(generate({ ...rc, ...rates({ PLASTER: 30 }) }), "PL1")!;
     expect(base.productivityCode).toBe("PLASTER");
     expect(slower.durationDays / base.durationDays).toBeGreaterThan(1.9);
     expect(slower.durationDays / base.durationDays).toBeLessThan(2.1);
@@ -333,15 +341,23 @@ describe("rate overrides reach the schedule", () => {
   });
 
   it("explains itself with the stated rate, not the library's", () => {
-    const basis = task(generate(rates({ PLASTER: 30 })), "PL1")!.durationBasis ?? "";
+    const basis =
+      task(
+        generate({
+          constructionMethod: "REINFORCED_CONCRETE" as ConstructionMethod,
+          ...rates({ PLASTER: 30 }),
+        }),
+        "PL1"
+      )!.durationBasis ?? "";
     expect(basis).toContain("30 m2/day");
     expect(basis).not.toContain("60 m2/day");
   });
 
   it("leaves a rate alone when it is not overridden", () => {
     // Partitions are a different rate code and must not move with plastering.
-    const plain = task(generate(), "PA1")!;
-    const other = task(generate(rates({ PLASTER: 30 })), "PA1")!;
+    const rc = { constructionMethod: "REINFORCED_CONCRETE" as ConstructionMethod };
+    const plain = task(generate(rc), "PA1")!;
+    const other = task(generate({ ...rc, ...rates({ PLASTER: 30 }) }), "PA1")!;
     expect(plain.productivityCode).toBe("PARTITIONS");
     expect(other.durationDays).toBe(plain.durationDays);
   });
@@ -375,27 +391,32 @@ describe("rate overrides reach the schedule", () => {
 // ─────────────────────────────────────────────────────────────────────
 
 describe("cycle-governed work is per building", () => {
+  // ST1 carries the curing cycle in the concrete network. AAC, precast and
+  // modular move it to their own activities, covered in methodNetworks.
+  const rc = { constructionMethod: "REINFORCED_CONCRETE" as ConstructionMethod };
+
   // The defect: ST1 was floors x cycle, applied once for the whole project,
   // so one crew "built" twelve separate two-storey houses in the fourteen days
   // it takes to build one.
   it("multiplies the structural cycle by the number of buildings", () => {
-    const one = task(generate({ numberOfBuildings: 1 }), "ST1")!.durationDays;
-    const twelve = task(generate({ numberOfBuildings: 12 }), "ST1")!.durationDays;
-    expect(one).toBe(14); // 2 floors x 7 day AAC panel cycle
-    expect(twelve).toBe(168); // and twelve houses in sequence
+    const one = task(generate({ ...rc, numberOfBuildings: 1 }), "ST1")!.durationDays;
+    const twelve = task(generate({ ...rc, numberOfBuildings: 12 }), "ST1")!.durationDays;
+    expect(one).toBe(20); // 2 floors x 10 day reinforced-concrete cycle
+    expect(twelve).toBe(240); // and twelve houses in sequence
   });
 
   it("runs buildings in parallel when there are crews to staff them", () => {
     const byCrews = [1, 2, 3, 4, 6, 12].map(
-      (crews) => task(generate({ numberOfBuildings: 12, crews }), "ST1")!.durationDays
+      (crews) =>
+        task(generate({ ...rc, numberOfBuildings: 12, crews }), "ST1")!.durationDays
     );
-    expect(byCrews).toEqual([168, 84, 56, 42, 28, 14]);
+    expect(byCrews).toEqual([240, 120, 80, 60, 40, 20]);
   });
 
   it("does not keep gaining from crews it cannot place", () => {
     // Thirteen crews on twelve houses is twelve crews and one standing idle.
-    const twelve = task(generate({ numberOfBuildings: 12, crews: 12 }), "ST1")!;
-    const twenty = task(generate({ numberOfBuildings: 12, crews: 20 }), "ST1")!;
+    const twelve = task(generate({ ...rc, numberOfBuildings: 12, crews: 12 }), "ST1")!;
+    const twenty = task(generate({ ...rc, numberOfBuildings: 12, crews: 20 }), "ST1")!;
     expect(twenty.durationDays).toBe(twelve.durationDays);
   });
 
@@ -413,7 +434,8 @@ describe("cycle-governed work is per building", () => {
   });
 
   it("says how many buildings are in the sequence", () => {
-    const basis = task(generate({ numberOfBuildings: 12 }), "ST1")!.durationBasis ?? "";
+    const basis =
+      task(generate({ ...rc, numberOfBuildings: 12 }), "ST1")!.durationBasis ?? "";
     expect(basis).toMatch(/12/);
     expect(basis).toMatch(/building/i);
   });
@@ -430,13 +452,18 @@ describe("cycle-governed work is per building", () => {
 
   it("reports the per-building floor to the recovery planner", () => {
     expect(
-      cycleFloorDays("ST1", "AAC_PANELS", {
-        numberOfFloors: 2,
-        numberOfBasements: 0,
-        numberOfBuildings: 12,
-        crews: 3,
-      })
-    ).toBe(56);
+      cycleFloorDays(
+        "ST1",
+        "REINFORCED_CONCRETE",
+        {
+          numberOfFloors: 2,
+          numberOfBasements: 0,
+          numberOfBuildings: 12,
+          crews: 3,
+        },
+        "RC_RESIDENTIAL"
+      )
+    ).toBe(80);
   });
 });
 

@@ -93,6 +93,9 @@ export async function POST(
       numberOfUnits: project.numberOfUnits ?? 1,
       numberOfBasements: project.numberOfBasements,
       numberOfBuildings,
+      // Modular only. Null means not stated, and the takeoff says so rather
+      // than hiding behind a number nobody chose.
+      moduleCount: body.moduleCount ?? project.moduleCount ?? undefined,
       crewSize,
       crews,
       // The generic seven-field set is now internal: it only backs the

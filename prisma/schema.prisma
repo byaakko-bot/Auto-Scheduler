@@ -207,6 +207,10 @@ model Project {
   // Separate blocks on one site. Drives facade quantity and, because a gang
   // pours one building at a time, how many times a structural cycle repeats.
   numberOfBuildings  Int                @default(1)
+  // Volumetric modules. Stated rather than derived: a one-bedroom flat is
+  // often one module and a three-bedroom house three or four, so floor area
+  // alone cannot say. Modular projects only.
+  moduleCount        Int?
   startDate          DateTime
   targetEndDate      DateTime
   actualEndDate      DateTime?

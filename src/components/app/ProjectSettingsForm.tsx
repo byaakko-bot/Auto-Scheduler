@@ -25,6 +25,7 @@ export interface ProjectSettings {
   numberOfUnits: number;
   numberOfBasements: number;
   numberOfBuildings: number;
+  moduleCount: number;
   crewSize: number;
   crewsPerTrade: number;
   permitWeeks: number;
@@ -100,6 +101,7 @@ export function ProjectSettingsForm({
           numberOfUnits: Number(form.numberOfUnits),
           numberOfBasements: Number(form.numberOfBasements),
           numberOfBuildings: Number(form.numberOfBuildings) || 1,
+          moduleCount: Number(form.moduleCount) || null,
           crewSize: Number(form.crewSize) || 1,
           crewsPerTrade: Number(form.crewsPerTrade) || 1,
           permitWeeks: Number(form.permitWeeks) || null,
@@ -275,6 +277,23 @@ export function ProjectSettingsForm({
               pours one building at a time.
             </p>
           </div>
+          {form.constructionMethod === "MODULAR" && (
+            <div>
+              <label className={labelCls}>Volumetric modules</label>
+              <input
+                type="number"
+                min={0}
+                className={inputCls}
+                value={form.moduleCount}
+                onChange={(e) => set("moduleCount", Number(e.target.value))}
+              />
+              <p className="mt-1 text-xs leading-snug text-slate-500">
+                Stated, not derived — a one-bedroom flat is often one module
+                and a three-bedroom house three or four. Left at zero, one
+                module per unit is assumed.
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
 

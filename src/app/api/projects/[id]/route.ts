@@ -34,6 +34,7 @@ const SCHEDULE_DRIVING = new Set([
   "numberOfUnits",
   "numberOfBasements",
   "numberOfBuildings",
+  "moduleCount",
   // Resourcing drives durations as directly as geometry does: crews divide
   // quantity-driven work, the consent period is a duration in itself, and a
   // stated rate replaces a library one.

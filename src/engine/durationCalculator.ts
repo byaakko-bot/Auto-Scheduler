@@ -9,6 +9,7 @@ import {
   workingDaysInWeek,
 } from "./assumptions";
 import {
+  CYCLE_RULES,
   METHOD_MODIFIERS,
   STRUCTURE_CYCLE_DAYS_PER_FLOOR,
   cycleFloorDays,
@@ -16,6 +17,7 @@ import {
   type CycleGeometry,
 } from "./constants";
 import { buildRateLookup, durationFor } from "./productivity";
+import type { TemplateName } from "./templateSelector";
 import { takeoff } from "./quantities";
 import type {
   DurationFormula,
@@ -257,7 +259,7 @@ function titleCasePhase(phase: string): string {
 
 /** Which activity network the durations are being resolved for. */
 export interface DurationContext {
-  templateName: "RC_RESIDENTIAL" | "INDUSTRIAL_STEEL";
+  templateName: TemplateName;
 }
 
 /**
@@ -268,15 +270,71 @@ export interface DurationContext {
  * goes down level by level on a reinforced-concrete lift cycle regardless of
  * what the frame above is made of.
  */
+/**
+ * Names the cycle that governs a duration, in the terms of the network it
+ * belongs to.
+ *
+ * The cycles are not interchangeable and must not claim to be: a concrete
+ * frame cures floor by floor, an AAC wall is dry and only its ring beam
+ * cures, a precast element arrives cured and only its topping does not, and a
+ * modular core keeps the full reinforced-concrete cycle whatever the modules
+ * above it are made of.
+ */
+const CYCLE_WORDING: Record<string, { what: string; why: string }> = {
+  BASEMENT: {
+    what: "reinforced-concrete lift cycle",
+    why: "each lift must cure before the formwork is struck and the next is set",
+  },
+  RING_BEAM: {
+    what: "in-situ ring beam cycle",
+    why: "panels erect dry, but the ring beam tying each floor must cure before the floor above is loaded",
+  },
+  TOPPING: {
+    what: "structural topping cycle",
+    why: "the elements arrive cured, but the in-situ topping that makes them act as a structure does not",
+  },
+  CORE: {
+    what: "in-situ core cycle",
+    why: "the cores are cast in place, and modular construction does not remove their curing time",
+  },
+  FRAME: {
+    what: "structural cycle",
+    why: "each floor must cure before the next can start",
+  },
+};
+
+function cycleWordingFor(
+  activityCode: string,
+  templateName: TemplateName
+): { what: string; why: string } {
+  if (activityCode === "F2") return CYCLE_WORDING.BASEMENT;
+  if (activityCode === "CORE1") return CYCLE_WORDING.CORE;
+  if (activityCode === "ST3") {
+    return templateName === "AAC_PANELS"
+      ? CYCLE_WORDING.RING_BEAM
+      : CYCLE_WORDING.TOPPING;
+  }
+  return CYCLE_WORDING.FRAME;
+}
+
 function cycleBasis(
   activityCode: string,
   inputs: ProjectInputs,
   cycleFloor: number,
-  rateDrivenDays: number
+  rateDrivenDays: number,
+  templateName: TemplateName
 ): string {
   const geometry = cycleGeometryOf(inputs);
   const sequences = cycleSequences(geometry);
   const buildings = Math.max(geometry.numberOfBuildings, 1);
+  const rule = CYCLE_RULES[templateName]?.[activityCode];
+
+  const levels =
+    rule?.driver === "BASEMENTS" ? inputs.numberOfBasements : inputs.numberOfFloors;
+  const unit = rule?.driver === "BASEMENTS" ? "basement level" : "floor";
+  const daysPer =
+    rule?.daysPer ?? STRUCTURE_CYCLE_DAYS_PER_FLOOR[inputs.constructionMethod] ?? 0;
+  const { what, why } = cycleWordingFor(activityCode, templateName);
 
   // Only worth saying when there is more than one building: "x 1 building in
   // sequence" is noise on a single block.
@@ -286,30 +344,24 @@ function cycleBasis(
         `(${Math.min(buildings, geometry.crews)} at a time on ${geometry.crews} crew(s))`
       : "";
 
-  if (activityCode === "F2") {
-    return (
-      `${inputs.numberOfBasements} basement level(s) x ` +
-      `${BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL} day reinforced-concrete lift cycle` +
-      `${inSequence} = ${cycleFloor} working days. Cycle-governed: the walling ` +
-      `rate alone would give ${rateDrivenDays} days, but each lift must cure ` +
-      `before the formwork is struck and the next is set, and crews cannot ` +
-      `compress curing.`
-    );
-  }
   return (
-    `${inputs.numberOfFloors} floor(s) x ` +
-    `${STRUCTURE_CYCLE_DAYS_PER_FLOOR[inputs.constructionMethod]} day structural ` +
-    `cycle${inSequence} = ${cycleFloor} working days. Cycle-governed: the pour ` +
-    `rate alone would give ${rateDrivenDays} days, but each floor must cure ` +
-    `before the next can start, and crews cannot compress curing.`
+    `${levels} ${unit}(s) x ${daysPer} day ${what}${inSequence} = ` +
+    `${cycleFloor} working days. Cycle-governed: the rate alone would give ` +
+    `${rateDrivenDays} days, but ${why}, and crews cannot compress curing.`
   );
 }
 
 function cycleConstrainedDays(
   activityCode: string,
-  inputs: ProjectInputs
+  inputs: ProjectInputs,
+  templateName: TemplateName
 ): number {
-  return cycleFloorDays(activityCode, inputs.constructionMethod, cycleGeometryOf(inputs));
+  return cycleFloorDays(
+    activityCode,
+    inputs.constructionMethod,
+    cycleGeometryOf(inputs),
+    templateName
+  );
 }
 
 function cycleGeometryOf(inputs: ProjectInputs): CycleGeometry {
@@ -341,6 +393,7 @@ export function calculateTaskDurations(
     numberOfUnits: inputs.numberOfUnits,
     numberOfBasements: inputs.numberOfBasements,
     buildingType: inputs.buildingType,
+    moduleCount: inputs.moduleCount,
   });
   const lookup = buildRateLookup(inputs.productivityOverrides);
   const crews = Math.max(inputs.crews ?? 1, 1);
@@ -382,7 +435,7 @@ export function calculateTaskDurations(
         // before the next is started, so no crew count takes it below
         // floors x cycle time. Without this a five-storey frame is "built"
         // in a week because the pour rate says so.
-        const cycleFloor = cycleConstrainedDays(task.code, inputs);
+        const cycleFloor = cycleConstrainedDays(task.code, inputs, context.templateName);
         const durationDays = Math.max(
           result.durationDays,
           cycleFloor,
@@ -396,7 +449,7 @@ export function calculateTaskDurations(
           quantity: Math.round(item.quantity),
           quantityUnit: item.unit,
           durationBasis: cycleGoverned
-            ? cycleBasis(task.code, inputs, cycleFloor, result.durationDays)
+            ? cycleBasis(task.code, inputs, cycleFloor, result.durationDays, context.templateName)
             : result.explanation,
           quantityDerivation: item.derivation,
           productivityCode: rate.code,
@@ -415,12 +468,21 @@ export function calculateTaskDurations(
       };
     }
 
+    // A curing cycle is a physical constraint, not a consequence of having a
+    // rate. It has to apply here too, or an activity governed by curing and
+    // not by a quantity — in-situ cores on a modular job — silently falls
+    // back to a parametric guess and loses the cure entirely.
     const raw = computeDuration(task.durationFormula, inputs, task);
+    const cycleFloor = cycleConstrainedDays(task.code, inputs, context.templateName);
+    const durationDays = Math.max(raw, cycleFloor, task.minDays ?? 1);
     return {
       ...task,
-      durationDays: Math.max(raw, task.minDays ?? 1),
+      durationDays,
       quantity: computeQuantity(task, inputs),
-      durationBasis: basisFor(task, inputs, Math.max(raw, task.minDays ?? 1)),
+      durationBasis:
+        cycleFloor > raw
+          ? cycleBasis(task.code, inputs, cycleFloor, raw, context.templateName)
+          : basisFor(task, inputs, durationDays),
     };
   });
 }

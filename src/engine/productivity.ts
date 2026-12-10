@@ -6,7 +6,19 @@
 // Every rate therefore states which it is, and the duration formula multiplies
 // by crew size EXACTLY ONCE, and only when the rate is per-person.
 
-import { BASEMENT_WALL_M2_PER_DAY } from "./assumptions";
+import {
+  AAC_FLOOR_PANEL_M2_PER_DAY,
+  AAC_SKIM_M2_PER_DAY,
+  BASEMENT_WALL_M2_PER_DAY,
+  MODULE_CONNECT_PER_DAY,
+  MODULE_FITOUT_PER_DAY,
+  MODULE_MANUFACTURE_PER_DAY,
+  MODULE_SEAL_M_PER_DAY,
+  MODULE_SET_PER_DAY,
+  PRECAST_CAST_M2_PER_DAY,
+  PRECAST_JOINT_M_PER_DAY,
+  PRECAST_TOPPING_M2_PER_DAY,
+} from "./assumptions";
 import type { QuantityUnit } from "./quantities";
 
 export type ProductivityBasis = "CREW" | "PERSON";
@@ -148,6 +160,13 @@ export const DEFAULT_RATES: ProductivityRate[] = [
   { code: "AAC_BLOCK", name: "AAC block walling", unit: "m2", crewSize: 4, outputPerDay: 40, basis: "CREW", group: "STRUCTURE" },
   { code: "AAC_PANEL", name: "AAC panel installation", unit: "m2", crewSize: 4, outputPerDay: 80, basis: "CREW", group: "STRUCTURE" },
   { code: "PRECAST_ERECT", name: "Precast panel erection", unit: "m2", crewSize: 5, outputPerDay: 120, basis: "CREW", group: "STRUCTURE" },
+  { code: "AAC_FLOOR_PANEL", name: "AAC floor & roof panels", unit: "m2", crewSize: 4, outputPerDay: AAC_FLOOR_PANEL_M2_PER_DAY, basis: "CREW", group: "STRUCTURE", source: "ASSUMPTION – to be validated; placed by crane onto load-bearing walls" },
+  { code: "PRECAST_CAST", name: "Precast casting (factory)", unit: "m2", crewSize: 8, outputPerDay: PRECAST_CAST_M2_PER_DAY, basis: "CREW", group: "STRUCTURE", source: "ASSUMPTION – to be validated; factory capacity, not a site rate" },
+  { code: "PRECAST_TOPPING", name: "Grouting & structural topping", unit: "m2", crewSize: 5, outputPerDay: PRECAST_TOPPING_M2_PER_DAY, basis: "CREW", group: "STRUCTURE", source: "ASSUMPTION – to be validated" },
+  { code: "MODULE_MANUFACTURE", name: "Module manufacture (factory)", unit: "ea", crewSize: 12, outputPerDay: MODULE_MANUFACTURE_PER_DAY, basis: "CREW", group: "STRUCTURE", source: "ASSUMPTION – to be validated; depends entirely on the supplier" },
+  { code: "MODULE_FITOUT", name: "Module fit-out (factory)", unit: "ea", crewSize: 10, outputPerDay: MODULE_FITOUT_PER_DAY, basis: "CREW", group: "STRUCTURE", source: "ASSUMPTION – to be validated; depends entirely on the supplier" },
+  { code: "MODULE_SET", name: "Module setting (crane)", unit: "ea", crewSize: 6, outputPerDay: MODULE_SET_PER_DAY, basis: "CREW", group: "STRUCTURE", source: "ASSUMPTION – to be validated; crane-limited, not labour-limited" },
+  { code: "MODULE_CONNECT", name: "Inter-module connections", unit: "ea", crewSize: 4, outputPerDay: MODULE_CONNECT_PER_DAY, basis: "CREW", group: "STRUCTURE", source: "ASSUMPTION – to be validated" },
   { code: "CLADDING", name: "Insulated panel cladding", unit: "m2", crewSize: 4, outputPerDay: 150, basis: "CREW", group: "STRUCTURE", source: "Composite panels to steel rails" },
   { code: "ROOF_SHEETING", name: "Profiled roof sheeting", unit: "m2", crewSize: 4, outputPerDay: 300, basis: "CREW", group: "STRUCTURE", source: "Large-span industrial roof" },
   { code: "STEEL_ERECT", name: "Structural steel erection", unit: "ton", crewSize: 5, outputPerDay: 8, basis: "CREW", group: "STRUCTURE" },
@@ -155,12 +174,15 @@ export const DEFAULT_RATES: ProductivityRate[] = [
   { code: "ROOFING", name: "Roof covering", unit: "m2", crewSize: 4, outputPerDay: 80, basis: "CREW", group: "ENVELOPE" },
   { code: "FACADE", name: "Facade / render", unit: "m2", crewSize: 4, outputPerDay: 45, basis: "CREW", group: "ENVELOPE" },
   { code: "WINDOWS", name: "Window installation", unit: "ea", crewSize: 3, outputPerDay: 12, basis: "CREW", group: "ENVELOPE" },
+  { code: "PRECAST_JOINT", name: "Panel joint sealing", unit: "m", crewSize: 3, outputPerDay: PRECAST_JOINT_M_PER_DAY, basis: "CREW", group: "ENVELOPE", source: "ASSUMPTION – to be validated" },
+  { code: "MODULE_SEAL", name: "Inter-module seals & weatherproofing", unit: "m", crewSize: 4, outputPerDay: MODULE_SEAL_M_PER_DAY, basis: "CREW", group: "ENVELOPE", source: "ASSUMPTION – to be validated" },
 
   { code: "MEP_ROUGH", name: "MEP first fix", unit: "m2", crewSize: 6, outputPerDay: 200, basis: "CREW", group: "MEP" },
   { code: "MEP_FINAL", name: "MEP second fix", unit: "m2", crewSize: 6, outputPerDay: 250, basis: "CREW", group: "MEP" },
 
   { code: "PARTITIONS", name: "Internal partitions", unit: "m2", crewSize: 4, outputPerDay: 45, basis: "CREW", group: "FINISHES" },
   { code: "PLASTER", name: "Plastering", unit: "m2", crewSize: 4, outputPerDay: 60, basis: "CREW", group: "FINISHES" },
+  { code: "AAC_SKIM", name: "Thin-coat skim & joint filling", unit: "m2", crewSize: 4, outputPerDay: AAC_SKIM_M2_PER_DAY, basis: "CREW", group: "FINISHES", source: "ASSUMPTION – to be validated; 3-5 mm skim on AAC, not 15-20 mm render" },
   { code: "SCREED", name: "Floor screed", unit: "m2", crewSize: 4, outputPerDay: 120, basis: "CREW", group: "FINISHES" },
   { code: "INDUSTRIAL_SLAB", name: "Power-floated industrial slab", unit: "m2", crewSize: 8, outputPerDay: 700, basis: "CREW", group: "FINISHES", source: "Laser screed, large-bay pour" },
   { code: "TILING", name: "Tiling", unit: "m2", crewSize: 4, outputPerDay: 35, basis: "CREW", group: "FINISHES" },

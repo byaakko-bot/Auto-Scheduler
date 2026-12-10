@@ -33,6 +33,7 @@ export default async function ProjectSettingsPage({
           numberOfUnits: project.numberOfUnits ?? 0,
           numberOfBasements: project.numberOfBasements,
           numberOfBuildings: project.numberOfBuildings,
+          moduleCount: project.moduleCount ?? 0,
           crewSize: project.crewSize,
           crewsPerTrade: project.crewsPerTrade,
           permitWeeks: project.permitWeeks ?? 0,

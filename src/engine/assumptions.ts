@@ -54,6 +54,49 @@ export const CALENDAR_PERIOD_LABELS: Record<string, string> = {
   PROCUREMENT_WINDOWS: "supplier lead time for windows and facade",
 };
 
+/**
+ * Method-specific outputs and cycles, all invented for the method networks.
+ *
+ * The two factory rates are the weakest figures in the engine. A precast
+ * yard's or module factory's output is a commercial fact about one supplier
+ * and its order book, not a construction norm, and it almost certainly
+ * belongs on the project rather than in a shared library.
+ */
+export const AAC_FLOOR_PANEL_M2_PER_DAY = 120;
+export const AAC_SKIM_M2_PER_DAY = 200;
+export const PRECAST_CAST_M2_PER_DAY = 150;
+export const PRECAST_TOPPING_M2_PER_DAY = 250;
+export const PRECAST_JOINT_M_PER_DAY = 80;
+export const MODULE_MANUFACTURE_PER_DAY = 2;
+export const MODULE_FITOUT_PER_DAY = 1.5;
+export const MODULE_SET_PER_DAY = 6;
+export const MODULE_CONNECT_PER_DAY = 4;
+export const MODULE_SEAL_M_PER_DAY = 60;
+
+/**
+ * Curing cycles per floor, by method.
+ *
+ * Each is the irreducible wet element of an otherwise dry system: AAC erects
+ * dry but ties each floor with an in-situ ring beam, precast erects dry but
+ * needs an in-situ structural topping, and modular removes neither because
+ * its cores are cast in place.
+ */
+export const AAC_RING_BEAM_CYCLE_DAYS_PER_FLOOR = 3;
+export const PRECAST_TOPPING_CYCLE_DAYS_PER_FLOOR = 4;
+
+/**
+ * Storeys at or above which a modular building has an in-situ core.
+ *
+ * A block tall enough to need a lift has a cast stair and lift core that the
+ * modules stack around. Two-storey modular housing does not: its stair is
+ * inside a module and arrives with it. Without this, twelve two-storey houses
+ * are charged 240 days for cores that do not exist.
+ */
+export const CORE_MIN_FLOORS = 4;
+
+/** Modules per residential unit when a project does not state a count. */
+export const DEFAULT_MODULES_PER_UNIT = 1;
+
 /** Excavation depth per basement level, floor to floor. */
 export const BASEMENT_DEPTH_M = 3.5;
 
@@ -166,6 +209,48 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     value: "building permit 21, frame 28, MEP 45, windows 56 calendar days",
     what: "Statutory review and supplier lead times, converted to working days through the project's working week.",
     why: "Confirmed as calendar periods by the client, but the figures themselves are the engine's originals and were never sourced. Lead times in particular are market- and order-book-dependent: they belong on a procurement register per supplier, not in a constant.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "METHOD_RATES",
+    value: `AAC floor panel ${AAC_FLOOR_PANEL_M2_PER_DAY}, AAC skim ${AAC_SKIM_M2_PER_DAY}, precast topping ${PRECAST_TOPPING_M2_PER_DAY}, precast joint ${PRECAST_JOINT_M_PER_DAY} m/day, module set ${MODULE_SET_PER_DAY}/day, module connect ${MODULE_CONNECT_PER_DAY}/day, module seal ${MODULE_SEAL_M_PER_DAY} m/day`,
+    what: "Site outputs for the AAC, precast and modular networks.",
+    why: "Invented for Phase 1 item 3; none is sourced. Module setting is the most defensible (crane-limited, 6 a day is a common figure) and the AAC skim rate the least — it depends on whether the finish is a 3 mm skim or a 5 mm levelling coat.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "FACTORY_RATES",
+    value: `precast casting ${PRECAST_CAST_M2_PER_DAY} m²/day, module manufacture ${MODULE_MANUFACTURE_PER_DAY}/day, module fit-out ${MODULE_FITOUT_PER_DAY}/day`,
+    what: "Off-site production output, which drives when elements and modules reach the site.",
+    why: "The weakest figures in the engine, and they sit on the critical path for both methods. A factory's output is a commercial fact about one supplier and its order book, not a construction norm. These should move onto the project — or onto a supplier record — rather than stay in a shared library.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "METHOD_CYCLES",
+    value: `AAC ring beam ${AAC_RING_BEAM_CYCLE_DAYS_PER_FLOOR} d/floor, precast topping ${PRECAST_TOPPING_CYCLE_DAYS_PER_FLOOR} d/floor, modular cores at the reinforced-concrete cycle`,
+    what: "The irreducible wet element of each otherwise dry system.",
+    why: "Assumes one ring beam pour and one topping pour per floor. Modular keeps the full RC cycle on its cores, which is right for an apartment block with a lift core and overstated for two-storey modular housing, where the 'core' is a staircase — that case probably wants CORE1 removed rather than shortened.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "CRANEAGE_NOT_MODELLED",
+    value: "precast erection and module setting scale with crews",
+    what: "Both are governed on site by crane hours and lift sequence, not by how many fixers are available.",
+    why: "Adding crews shortens them in this model when it would not on site. A second crane is a procurement decision, not a labour one. Needs a crane constraint, which is Phase 2 work.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "CORE_MIN_FLOORS",
+    value: `${CORE_MIN_FLOORS} storeys`,
+    what: "Modular buildings at or above this height get an in-situ reinforced-concrete stair and lift core; below it the stair arrives inside a module.",
+    why: "A threshold standing in for a design decision. The real question is whether the scheme has a lift, which depends on the building and the local code, not on storey count alone.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "DEFAULT_MODULES_PER_UNIT",
+    value: `${DEFAULT_MODULES_PER_UNIT} module per unit`,
+    what: "Used only when a modular project does not state a module count.",
+    why: "A one-bedroom flat is often one module and a three-bedroom house three or four, so this is a floor, not an estimate. The form asks for the real figure.",
     status: ASSUMPTION_STATUS,
   },
   {

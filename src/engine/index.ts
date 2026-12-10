@@ -50,7 +50,10 @@ export class ScheduleEngine {
     const template = selectTemplate(
       this.inputs.buildingType,
       this.inputs.constructionMethod,
-      { numberOfBasements: this.inputs.numberOfBasements }
+      {
+        numberOfBasements: this.inputs.numberOfBasements,
+        numberOfFloors: this.inputs.numberOfFloors,
+      }
     );
 
     const withDurations = calculateTaskDurations(template, this.inputs, {

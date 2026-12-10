@@ -41,6 +41,7 @@ interface FormState {
   numberOfUnits: number;
   numberOfBasements: number;
   numberOfBuildings: number;
+  moduleCount: number;
   startDate: string;
   targetEndDate: string;
   workingDaysPerWeek: number;
@@ -67,6 +68,7 @@ const initial: FormState = {
   numberOfUnits: 36,
   numberOfBasements: 1,
   numberOfBuildings: 1,
+  moduleCount: 0,
   startDate: new Date().toISOString().slice(0, 10),
   targetEndDate: "",
   workingDaysPerWeek: 6,
@@ -134,6 +136,7 @@ export default function NewProjectWizard() {
           numberOfUnits: Number(form.numberOfUnits) || null,
           numberOfBasements: Number(form.numberOfBasements) || 0,
           numberOfBuildings: Number(form.numberOfBuildings) || 1,
+          moduleCount: Number(form.moduleCount) || null,
           startDate: form.startDate,
           targetEndDate: form.targetEndDate || null,
           workingDaysPerWeek: Number(form.workingDaysPerWeek),
@@ -338,6 +341,11 @@ export default function NewProjectWizard() {
             <Field label="Separate buildings" hint="Twelve houses are twelve structural cycles, not one — a gang pours one building at a time.">
               <input type="number" min={1} className={inputCls} value={form.numberOfBuildings} onChange={(e) => set("numberOfBuildings", Number(e.target.value))} />
             </Field>
+            {form.constructionMethod === "MODULAR" && (
+              <Field label="Volumetric modules" hint="Stated, not derived — a one-bedroom flat is often one module and a three-bedroom house three or four. Left at zero, one module per unit is assumed.">
+                <input type="number" min={0} className={inputCls} value={form.moduleCount} onChange={(e) => set("moduleCount", Number(e.target.value))} />
+              </Field>
+            )}
             <Field label="Number of units">
               <input type="number" className={inputCls} value={form.numberOfUnits} onChange={(e) => set("numberOfUnits", Number(e.target.value))} />
             </Field>

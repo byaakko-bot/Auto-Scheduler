@@ -1,3 +1,4 @@
+import type { TemplateName } from "./templateSelector";
 // Binds template activities to productivity rates and quantity codes.
 //
 // Kept separate from the activity template so the same network can be priced
@@ -52,6 +53,45 @@ const STRUCTURE_BY_METHOD: Partial<Record<ConstructionMethod, ActivityRateBindin
   PRECAST_CONCRETE: { rateCode: "PRECAST_ERECT", quantityCode: "EXTERNAL_WALLS" },
 };
 
+/**
+ * Per-network bindings, applied before the generic ones.
+ *
+ * These are what stop a method from being a multiplier on the same work.
+ * Precast in particular: ST1 and EN1 were both PRECAST_ERECT over the
+ * identical EXTERNAL_WALLS quantity, so the frame and the envelope were the
+ * same panels erected twice. The frame now measures FRAME_AREA, and there is
+ * no EN1 in that network at all.
+ */
+const NETWORK_BINDINGS: Partial<
+  Record<TemplateName, Record<string, ActivityRateBinding>>
+> = {
+  AAC_PANELS: {
+    ST1: { rateCode: "AAC_PANEL", quantityCode: "WALL_PANELS" },
+    ST3: { rateCode: "AAC_FLOOR_PANEL", quantityCode: "FLOOR_PANELS" },
+    ST2: { rateCode: "AAC_FLOOR_PANEL", quantityCode: "ROOFING" },
+    PL1: { rateCode: "AAC_SKIM", quantityCode: "PLASTER" },
+  },
+  PRECAST_CONCRETE: {
+    PR1c: { rateCode: "PRECAST_CAST", quantityCode: "FRAME_AREA" },
+    ST1: { rateCode: "PRECAST_ERECT", quantityCode: "FRAME_AREA" },
+    ST3: { rateCode: "PRECAST_TOPPING", quantityCode: "TOPPING_AREA" },
+    ST2: { rateCode: "PRECAST_ERECT", quantityCode: "ROOFING" },
+    FA1: { rateCode: "PRECAST_JOINT", quantityCode: "JOINT_LENGTH" },
+    // Partitions still take wet plaster; the precast itself arrives flat and
+    // takes a skim, which is why PL1 no longer covers the whole building.
+    PL1: { rateCode: "PLASTER", quantityCode: "PARTITION_PLASTER" },
+    PL2: { rateCode: "AAC_SKIM", quantityCode: "SOFFIT_SKIM" },
+  },
+  MODULAR: {
+    MF3: { rateCode: "MODULE_MANUFACTURE", quantityCode: "MODULE_COUNT" },
+    MF4: { rateCode: "MODULE_FITOUT", quantityCode: "MODULE_COUNT" },
+    ST1: { rateCode: "MODULE_SET", quantityCode: "MODULE_COUNT" },
+    ST3: { rateCode: "MODULE_CONNECT", quantityCode: "MODULE_COUNT" },
+    ST4: { rateCode: "MODULE_SEAL", quantityCode: "JOINT_LENGTH" },
+    FA1: { rateCode: "PRECAST_JOINT", quantityCode: "JOINT_LENGTH" },
+  },
+};
+
 const INDUSTRIAL_TYPES = new Set(["INDUSTRIAL_WAREHOUSE", "INFRASTRUCTURE"]);
 
 export interface BindingContext {
@@ -67,7 +107,7 @@ export interface BindingContext {
    * to tell them apart — a steel-framed office also uses the industrial
    * network.
    */
-  templateName?: "RC_RESIDENTIAL" | "INDUSTRIAL_STEEL";
+  templateName?: TemplateName;
 }
 
 export function bindingFor(
@@ -97,11 +137,23 @@ export function bindingFor(
   if (activityCode === "SC1" && industrial) {
     return { rateCode: "INDUSTRIAL_SLAB", quantityCode: "SCREED" };
   }
-  // Basement walls, and only in the residential network.
+  // ── Method networks ────────────────────────────────────────────────
+  //
+  // Keyed on the template, not the method, because the same activity code
+  // means different work in different networks: ST3 is a ring beam in the
+  // AAC network, a structural topping in precast and inter-module
+  // connections in modular.
+  const network = NETWORK_BINDINGS[context.templateName ?? "RC_RESIDENTIAL"];
+  if (network?.[activityCode]) return network[activityCode];
+
+  // Basement walls, in every residential network: a basement is cast in
+  // reinforced concrete whether the building above is a concrete frame, AAC
+  // panels, precast or modules. Excluded only from the industrial network,
+  // where F2 is holding-down bolts for a steel frame.
   if (activityCode === "F2") {
-    return context.templateName === "RC_RESIDENTIAL"
-      ? { rateCode: "CONCRETE_WALL", quantityCode: "BASEMENT_WALLS" }
-      : undefined;
+    return context.templateName === "INDUSTRIAL_STEEL"
+      ? undefined
+      : { rateCode: "CONCRETE_WALL", quantityCode: "BASEMENT_WALLS" };
   }
 
   // Sheet membrane rolled out over a slab, not applied tanking on walls.

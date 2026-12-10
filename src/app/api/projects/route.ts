@@ -52,6 +52,7 @@ export async function POST(req: Request) {
         numberOfUnits: input.numberOfUnits ?? null,
         numberOfBasements: input.numberOfBasements ?? 0,
         numberOfBuildings: input.numberOfBuildings ?? 1,
+        moduleCount: input.moduleCount ?? null,
         startDate,
         targetEndDate,
         workingDaysPerWeek: input.workingDaysPerWeek,

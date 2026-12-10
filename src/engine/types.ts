@@ -97,6 +97,13 @@ export interface ProjectInputs {
   crewSize: number;
   /** Number of crews assigned to quantity-driven trades (§11/§15). */
   crews?: number;
+  /**
+   * Volumetric modules, for the modular network.
+   *
+   * Stated rather than derived: a one-bedroom flat is often one module and a
+   * three-bedroom house three or four, so floor area alone cannot say.
+   */
+  moduleCount?: number;
   /** Project-specific productivity rates overriding the default library. */
   productivityOverrides?: import("./productivity").ProductivityRate[];
   productivityRates: ProductivityRates;

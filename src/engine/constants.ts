@@ -1,4 +1,8 @@
-import { BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL } from "./assumptions";
+import {
+  AAC_RING_BEAM_CYCLE_DAYS_PER_FLOOR,
+  BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL,
+  PRECAST_TOPPING_CYCLE_DAYS_PER_FLOOR,
+} from "./assumptions";
 import type { ConstructionMethod, ProductivityRates } from "./types";
 
 // Appendix B — phase colour coding (hex).
@@ -70,8 +74,48 @@ export const STRUCTURE_CYCLE_DAYS_PER_FLOOR: Record<ConstructionMethod, number> 
   MODULAR: 3,
 };
 
-/** Activities governed by a repeating cycle rather than by labour applied. */
-export const CYCLE_CONSTRAINED_ACTIVITIES = new Set(["ST1", "F2"]);
+/**
+ * Which activity carries the curing cycle, per network, and how long it is.
+ *
+ * Keyed on the template because the same code means different work in each:
+ * ST3 is an AAC ring beam, a precast structural topping, or inter-module
+ * connections that cure nothing at all. `daysPer` omitted means the
+ * superstructure method's own cycle.
+ */
+export interface CycleRule {
+  driver: "FLOORS" | "BASEMENTS";
+  daysPer?: number;
+}
+
+const BASEMENT_RULE: CycleRule = {
+  driver: "BASEMENTS",
+  daysPer: BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL,
+};
+
+export const CYCLE_RULES: Record<string, Record<string, CycleRule>> = {
+  // A concrete frame cures floor by floor.
+  RC_RESIDENTIAL: { ST1: { driver: "FLOORS" }, F2: BASEMENT_RULE },
+  INDUSTRIAL_STEEL: { ST1: { driver: "FLOORS" } },
+  // Panels go up dry; only the ring beam tying each floor cures.
+  AAC_PANELS: {
+    ST3: { driver: "FLOORS", daysPer: AAC_RING_BEAM_CYCLE_DAYS_PER_FLOOR },
+    F2: BASEMENT_RULE,
+  },
+  // Elements arrive cured; the in-situ topping does not.
+  PRECAST_CONCRETE: {
+    ST3: { driver: "FLOORS", daysPer: PRECAST_TOPPING_CYCLE_DAYS_PER_FLOOR },
+    F2: BASEMENT_RULE,
+  },
+  // Modular removes the wet trades from the modules, not from the cores that
+  // hold them together — those are cast in place at the full RC cycle.
+  MODULAR: {
+    CORE1: {
+      driver: "FLOORS",
+      daysPer: STRUCTURE_CYCLE_DAYS_PER_FLOOR.REINFORCED_CONCRETE,
+    },
+    F2: BASEMENT_RULE,
+  },
+};
 
 /** Geometry a cycle depends on. Every field is required: see below. */
 export interface CycleGeometry {
@@ -95,20 +139,21 @@ export interface CycleGeometry {
 export function cycleFloorDays(
   activityCode: string,
   method: ConstructionMethod,
-  geometry: CycleGeometry
+  geometry: CycleGeometry,
+  templateName = "RC_RESIDENTIAL"
 ): number {
-  if (!CYCLE_CONSTRAINED_ACTIVITIES.has(activityCode)) return 0;
+  const rule = CYCLE_RULES[templateName]?.[activityCode];
+  if (!rule) return 0;
 
-  const perBuilding =
-    activityCode === "F2"
-      ? // A basement is cast in reinforced concrete whatever the frame above
-        // it is, so it does not inherit the superstructure method's cycle.
-        Math.max(geometry.numberOfBasements, 0) *
-        BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL
-      : Math.max(geometry.numberOfFloors, 1) *
-        (STRUCTURE_CYCLE_DAYS_PER_FLOOR[method] ?? 0);
+  // A basement is cast in reinforced concrete whatever the frame above it is,
+  // so it does not inherit the superstructure method's cycle.
+  const daysPer = rule.daysPer ?? STRUCTURE_CYCLE_DAYS_PER_FLOOR[method] ?? 0;
+  const levels =
+    rule.driver === "BASEMENTS"
+      ? Math.max(geometry.numberOfBasements, 0)
+      : Math.max(geometry.numberOfFloors, 1);
 
-  return perBuilding * cycleSequences(geometry);
+  return levels * daysPer * cycleSequences(geometry);
 }
 
 /**
