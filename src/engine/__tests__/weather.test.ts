@@ -139,27 +139,60 @@ describe("Astana's working season", () => {
     expect(delayed.length).toBeGreaterThan(0);
   });
 
-  it("spans more calendar than it works when winter interrupts it", () => {
-    // A July start pushes the frame into November, so it has to straddle.
+  it("straddles the shutdown when an activity is too long to fit a season", () => {
+    // Deferral handles anything that can wait for a clear window, so what is
+    // left is the case it cannot fix: an activity whose own work content is
+    // longer than the season it starts in. A 60-day frame begun in September
+    // genuinely stops in November and resumes in May.
+    // Twelve houses give the structure 240 days of work content, which no
+    // seven-month season can hold however well it is timed - so this is the
+    // residue deferral cannot remove, rather than a badly chosen start.
     const worst = gen({
       climate: ASTANA,
-      numberOfBuildings: 1,
-      startDate: new Date("2027-07-01"),
-    }).tasks.find((t) => (t.weatherDelayDays ?? 0) > 20);
+      startDate: new Date("2027-04-01"),
+    }).tasks
+      .filter((t) => (t.weatherDelayDays ?? 0) > 20)
+      .sort((a, b) => (b.weatherDelayDays ?? 0) - (a.weatherDelayDays ?? 0))[0];
+
     expect(worst).toBeDefined();
-    // The dates straddle the shutdown even though the duration does not.
+    // The dates straddle the shutdown even though the work content does not.
     const spanDays =
       (worst!.plannedEndDate.getTime() - worst!.plannedStartDate.getTime()) /
       86_400_000;
     expect(spanDays).toBeGreaterThan(worst!.durationDays);
   });
 
-  it("charges a winter start more than a spring one", () => {
+  it("charges a winter start more than a spring one - on the finish date", () => {
     const spring = gen({ climate: ASTANA, startDate: new Date("2027-04-01") });
     const autumn = gen({ climate: ASTANA, startDate: new Date("2027-09-01") });
-    expect(autumn.projectDurationWorkingDays).toBeGreaterThan(
+
+    // The finish date is the figure a planner is held to, and a September
+    // start finishes later. Working days do NOT show this, and asserting on
+    // them is how this test came to say the opposite: duration is elapsed
+    // working days from each project's own start, so the September job counts
+    // none of the autumn it spends waiting and reports the shorter programme
+    // while handing over three months later.
+    expect(autumn.projectEndDate.getTime()).toBeGreaterThan(
+      spring.projectEndDate.getTime()
+    );
+    expect(autumn.projectDurationWorkingDays).toBeLessThan(
       spring.projectDurationWorkingDays
     );
+  });
+
+  it("reports how much of the programme is weather", () => {
+    const s = gen({ climate: ASTANA, startDate: new Date("2027-04-01") });
+    expect(s.weather).toBeDefined();
+    expect(s.weather!.deferredTasks).toBeGreaterThan(0);
+    // A figure nobody can see is a figure nobody can check.
+    expect(s.weather!.lostWorkingDays).toBeGreaterThan(0);
+    expect(s.weather!.worstTaskCode).toBeTruthy();
+  });
+
+  it("reports no weather cost when no climate is given", () => {
+    const s = gen({ climate: undefined });
+    expect(s.weather?.deferredTasks ?? 0).toBe(0);
+    expect(s.weather?.lostWorkingDays ?? 0).toBe(0);
   });
 
   it("settles rather than growing without limit", () => {

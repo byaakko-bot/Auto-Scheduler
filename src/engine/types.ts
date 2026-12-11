@@ -279,4 +279,22 @@ export interface GeneratedSchedule {
    * expansion and the capacity model disagree.
    */
   resourceConflicts?: ResourceConflict[];
+  /**
+   * What the climate cost this programme.
+   *
+   * Reported because projectDurationWorkingDays alone misleads here: it is
+   * elapsed working days from this project's own start, so a job that begins
+   * in December shows a shorter programme than one beginning in April while
+   * finishing three months later - the December start simply does not count
+   * the autumn it never used. The finish date is the figure to compare; these
+   * numbers say how much of the programme is weather.
+   */
+  weather?: {
+    /** Activities held back until a month their trade can work in. */
+    deferredTasks: number;
+    /** Working days inside activity spans that cannot be worked. */
+    lostWorkingDays: number;
+    /** The activity that loses the most, for the headline. */
+    worstTaskCode?: string;
+  };
 }

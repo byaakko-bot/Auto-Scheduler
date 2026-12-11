@@ -29,6 +29,7 @@ import type {
   GeneratedSchedule,
   GeneratedTask,
   ProjectInputs,
+  ScheduleConstraint,
 } from "./types";
 
 export * from "./types";
@@ -54,11 +55,72 @@ function phaseRank(phase: string): number {
  * dates and the dates depend on the allowance. Allowances only grow, so this
  * settles; the cap is there so a pathological network cannot spin.
  */
+/**
+ * How far an activity may be pushed looking for a workable day. A trade
+ * blocked every month of the year would otherwise search forever; two years
+ * of working days is far past the point where the answer is "this trade
+ * cannot work in this climate" rather than a date.
+ */
+const MAX_DEFER_WORKING_DAYS = 500;
+
 const MAX_WEATHER_PASSES = 6;
 
 interface WeatherAllowance {
   days: number;
   why: string;
+  /**
+   * Working-day offset the activity cannot start before, because the day its
+   * predecessors free it up is one its trade cannot work. Undefined when the
+   * activity can start on time and only loses days part-way through.
+   */
+  deferTo?: number;
+}
+
+/**
+ * Combines a weather deferral with whatever constraint the activity already
+ * carried.
+ *
+ * A project may already pin an activity - a must-start-on for a site handover,
+ * a finish-no-later-than for a contractual milestone. The weather deferral is
+ * a "no earlier than", so it composes with another SNET by taking the later of
+ * the two, and otherwise defers to the constraint the planner set: a date
+ * somebody chose outranks one this model inferred from a monthly mean. Those
+ * activities still get the span allowance, so the cold is not simply ignored.
+ */
+export function mergedConstraint(
+  existing: ScheduleConstraint | undefined,
+  deferTo: number | undefined
+): ScheduleConstraint | undefined {
+  if (deferTo === undefined || deferTo <= 0) return existing;
+  if (!existing) return { type: "SNET", offset: deferTo };
+  if (existing.type === "SNET") {
+    return { type: "SNET", offset: Math.max(existing.offset, deferTo) };
+  }
+  return existing;
+}
+
+/**
+ * The climate's cost to a programme, summarised from the activities it moved.
+ */
+function weatherSummary(
+  tasks: { code: string; weatherDelayDays?: number; durationBasis?: string }[]
+): { deferredTasks: number; lostWorkingDays: number; worstTaskCode?: string } {
+  let deferredTasks = 0;
+  let lostWorkingDays = 0;
+  let worstTaskCode: string | undefined;
+  let worst = 0;
+
+  for (const t of tasks) {
+    if ((t.durationBasis ?? "").includes("waits for a month")) deferredTasks++;
+    const lost = t.weatherDelayDays ?? 0;
+    lostWorkingDays += lost;
+    if (lost > worst) {
+      worst = lost;
+      worstTaskCode = t.code;
+    }
+  }
+
+  return { deferredTasks, lostWorkingDays, worstTaskCode };
 }
 
 // The ScheduleEngine is pure: it accepts inputs and returns a fully-dated,
@@ -113,20 +175,48 @@ export class ScheduleEngine {
       );
       if (minTemp === null) continue;
 
-      // Walk the activity's own working days and count the blocked ones.
+      // An activity whose predecessors free it up inside a closed season does
+      // not begin at a crawl: it waits. Find the first working day its trade
+      // can actually start, and treat that as a start constraint.
+      let startOffset = node.es;
+      let deferred = 0;
+      while (
+        isWeatherBlocked(
+          workingDayDate(this.inputs.startDate, startOffset, this.calendar),
+          minTemp,
+          climate
+        ) &&
+        deferred < MAX_DEFER_WORKING_DAYS
+      ) {
+        startOffset++;
+        deferred++;
+      }
+
+      // From that start, count the working days it still loses to a season
+      // closing part-way through - a long run of blockwork begun in October
+      // stops in November whatever its start date.
+      const span = Math.max(node.ef - node.es, 1);
       let blocked = 0;
-      for (let offset = node.es; offset < node.ef; offset++) {
+      for (let offset = startOffset; offset < startOffset + span; offset++) {
         const day = workingDayDate(this.inputs.startDate, offset, this.calendar);
         if (isWeatherBlocked(day, minTemp, climate)) blocked++;
       }
 
-      const previous = out.get(task.code)?.days ?? 0;
-      if (blocked > previous) {
+      const existing = out.get(task.code);
+      const previousDays = existing?.days ?? 0;
+      const previousDefer = existing?.deferTo ?? 0;
+      // Allowances only ever grow, which is what makes the iteration settle.
+      const days = Math.max(blocked, previousDays);
+      const deferTo = Math.max(startOffset, previousDefer);
+
+      if (days > previousDays || deferTo > previousDefer) {
+        const why =
+          `${task.phase.toLowerCase()} stops below ${minTemp} °C in ` +
+          `${climate.name}, which rules out ${describeBlockedMonths(minTemp, climate)}`;
         out.set(task.code, {
-          days: blocked,
-          why:
-            `${task.phase.toLowerCase()} stops below ${minTemp} °C in ` +
-            `${climate.name}, which rules out ${describeBlockedMonths(minTemp, climate)}`,
+          days,
+          why,
+          deferTo: deferTo > node.es || deferTo > previousDefer ? deferTo : existing?.deferTo,
         });
         out.grew = true;
       }
@@ -225,10 +315,18 @@ export class ScheduleEngine {
     const weather = this.weatherAllowances(withDurations, result, templateName);
     if (weather.size > 0) {
       for (let pass = 0; pass < MAX_WEATHER_PASSES; pass++) {
-        const adjusted = nodes.map((n) => ({
-          ...n,
-          durationDays: n.durationDays + (weather.get(n.taskId)?.days ?? 0),
-        }));
+        const adjusted = nodes.map((n) => {
+          const allowance = weather.get(n.taskId);
+          return {
+            ...n,
+            durationDays: n.durationDays + (allowance?.days ?? 0),
+            // The deferral is a real start constraint, so the solver carries
+            // it through to every successor and the float either side is
+            // computed against it. Stretching the activity instead would have
+            // left its predecessors looking as though they had slack.
+            constraint: mergedConstraint(n.constraint, allowance?.deferTo),
+          };
+        });
         result = solveOnce(adjusted);
         const next = this.weatherAllowances(withDurations, result, templateName, weather);
         if (!next.grew) break;
@@ -241,11 +339,25 @@ export class ScheduleEngine {
       // of nearly zero men.
       for (const t of withDurations) {
         const allowance = weather.get(t.code);
-        if (!allowance || allowance.days === 0) continue;
+        if (!allowance) continue;
+        if (allowance.days === 0 && !allowance.deferTo) continue;
         t.weatherDelayDays = allowance.days;
+        const waited = allowance.deferTo ?? 0;
+        const parts: string[] = [];
+        if (waited > 0) {
+          parts.push(
+            `The activity waits for a month its trade can work in before it starts`
+          );
+        }
+        if (allowance.days > 0) {
+          parts.push(
+            `${waited > 0 ? "It then spans" : "The activity spans"} a further ` +
+              `${allowance.days} working day(s) it cannot work`
+          );
+        }
+        if (parts.length === 0) continue;
         t.durationBasis =
-          `${t.durationBasis} The activity spans a further ` +
-          `${allowance.days} working day(s) it cannot work: ${allowance.why}. ` +
+          `${t.durationBasis} ${parts.join(", and ")}: ${allowance.why}. ` +
           `Work content is unchanged at ${t.durationDays} day(s).`;
       }
     }
@@ -321,6 +433,7 @@ export class ScheduleEngine {
     return {
       tasks,
       projectDurationWorkingDays: result.projectDuration,
+      weather: weatherSummary(withDurations),
       projectEndDate,
       criticalPathCodes: tasks.filter((t) => t.isCritical).map((t) => t.code),
       criticalPaths: result.criticalPaths,

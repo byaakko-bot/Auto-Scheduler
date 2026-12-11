@@ -273,6 +273,11 @@ export async function POST(
       taskCount: schedule.tasks.length,
       projectEndDate: schedule.projectEndDate,
       durationWorkingDays: schedule.projectDurationWorkingDays,
+      // Returned alongside the duration because the duration alone misleads
+      // when a season gates the job: it is elapsed working days from this
+      // project's own start, so a later start can report a shorter programme
+      // while finishing later.
+      weather: schedule.weather,
       criticalPathCount: schedule.criticalPathCodes.length,
       criticalPaths: schedule.criticalPaths,
       feasibility: schedule.feasibility,

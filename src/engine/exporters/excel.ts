@@ -179,6 +179,12 @@ export async function toExcel(
     ["Working days per week", String(project.workingDaysPerWeek)],
     ["Working hours per day", String(project.workingHoursPerDay)],
     ["Public holidays applied", String(project.holidays.length)],
+    [
+      "Working days lost to weather",
+      String(
+        tasks.reduce((sum, t) => sum + (t.weatherDelayDays ?? 0), 0)
+      ),
+    ],
     ["Activities", String(tasks.length)],
     ["Dependencies", String(links.length)],
     ["Critical activities", String(tasks.filter((t) => t.isCritical).length)],

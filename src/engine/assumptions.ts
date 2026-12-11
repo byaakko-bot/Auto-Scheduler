@@ -355,6 +355,20 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     status: ASSUMPTION_STATUS,
   },
   {
+    code: "WEATHER_DEFERS_NOT_STRETCHES",
+    value: "start pushed to the next workable month; only the remainder stretches",
+    what: "An activity whose predecessors free it up inside a closed season waits for a month its trade can work in, as a real start constraint. Only the days a season takes from it part-way through are treated as span it cannot work.",
+    why: "The alternative, which this replaced, let work begin in January and run slowly - it reached roughly the right finish date while reporting concrete being poured through a Kazakh winter, and it gave the predecessors float they did not have. What a planner should check is the converse risk: this model will not pull a start earlier to fit an activity inside a window, so a long activity started in September still straddles rather than waiting for the following spring.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "WEATHER_DEFER_CAP",
+    value: "500 working days",
+    what: "How far an activity may be pushed while looking for a workable month.",
+    why: "A guard, not a planning figure: a trade blocked in every month of the year would otherwise be searched for forever. Reaching this cap means the climate and the threshold disagree about whether the work is possible at all, which is a question for a planner rather than a date.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
     code: "AI_PREFILL_CONFIDENCE",
     value: "HIGH and MEDIUM pre-filled; LOW withheld",
     what: "A value the AI read from a document, or derived directly from one, is pre-filled into the new-project form. A value it inferred from convention is shown but left unticked.",

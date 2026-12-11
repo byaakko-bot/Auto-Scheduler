@@ -68,7 +68,10 @@ const initial: FormState = {
   totalAreaSqm: 3600,
   numberOfFloors: 6,
   numberOfUnits: 36,
-  numberOfBasements: 1,
+  // Zero, not one. A default that quietly adds a basement adds excavation,
+  // tanking and a retaining-wall cycle to a project nobody said had one -
+  // which is the first bug this engine work set out to fix.
+  numberOfBasements: 0,
   numberOfBuildings: 1,
   perLocation: false,
   moduleCount: 0,
