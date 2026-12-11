@@ -373,6 +373,13 @@ model Task {
   productivityRate Float?
   quantityUnit     String?
   quantity         Float?
+  // How the duration was arrived at, in words. The engine has always produced
+  // this and nothing stored it, so the reasoning was lost the moment a
+  // schedule was saved - and an export of dates with no reasoning is
+  // something a planner has to take on trust.
+  durationBasis      String?
+  quantityDerivation String?
+  productivityCode   String?
   notes            String?
   sortOrder        Int
   createdAt        DateTime    @default(now())

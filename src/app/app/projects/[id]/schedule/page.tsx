@@ -3,6 +3,7 @@ import { serializeGantt } from "@/engine/ganttSerializer";
 import { phaseColor, PHASE_COLORS } from "@/engine/constants";
 import { GanttChart } from "@/components/gantt/GanttChart";
 import { GenerateScheduleButton } from "@/components/app/GenerateScheduleButton";
+import ExportButtons from "@/components/app/ExportButtons";
 import { titleCase } from "@/lib/utils";
 import type { DependencyType } from "@/engine/types";
 
@@ -76,7 +77,10 @@ export default async function SchedulePage({
             <span className="inline-block h-2.5 w-2.5 rounded-sm bg-red-500" /> Critical
           </span>
         </div>
-        <GenerateScheduleButton projectId={params.id} />
+        <div className="flex items-center gap-2">
+          <ExportButtons projectId={params.id} />
+          <GenerateScheduleButton projectId={params.id} />
+        </div>
       </div>
       <GanttChart projectId={params.id} payload={payload} />
     </div>
