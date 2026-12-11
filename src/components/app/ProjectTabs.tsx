@@ -10,6 +10,10 @@ export function ProjectTabs({ projectId }: { projectId: string }) {
   const tabs = [
     { href: base, label: "Overview" },
     { href: `${base}/schedule`, label: "Schedule" },
+    { href: `${base}/analysis`, label: "Analysis" },
+    { href: `${base}/procurement`, label: "Procurement" },
+    { href: `${base}/baselines`, label: "Baselines" },
+    { href: `${base}/scenarios`, label: "Scenarios" },
     { href: `${base}/raci`, label: "RACI" },
     { href: `${base}/settings`, label: "Settings" },
   ];

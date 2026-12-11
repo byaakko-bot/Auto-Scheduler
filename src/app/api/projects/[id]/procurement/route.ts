@@ -140,14 +140,36 @@ export async function POST(
 
     const existing = await db.procurementPackage.findMany({
       where: { projectId: params.id },
-      select: { code: true },
+      select: { code: true, consumingTaskId: true },
     });
     const existingCodes = new Set(existing.map((e) => e.code));
 
-    const seeds = defaultPackagesFor(
+    const definitions = defaultPackagesFor(
       project.buildingType,
       project.constructionMethod
-    ).filter(
+    );
+
+    // Regenerating a schedule deletes and recreates every task, which nulls
+    // the package's link to the activity that consumes it. The package then
+    // has no date to work back from and vanishes from the report - and
+    // because its code still exists, seeding skipped it and it never came
+    // back. Relink the orphans before deciding what is new.
+    const orphaned = existing.filter((e) => e.consumingTaskId === null);
+    const relinked: string[] = [];
+    for (const orphan of orphaned) {
+      const definition = definitions.find((d) => d.code === orphan.code);
+      const taskId = definition
+        ? taskByCode.get(definition.consumingActivityCode)
+        : undefined;
+      if (!taskId) continue;
+      await db.procurementPackage.updateMany({
+        where: { projectId: params.id, code: orphan.code },
+        data: { consumingTaskId: taskId },
+      });
+      relinked.push(orphan.code);
+    }
+
+    const seeds = definitions.filter(
       (s) => !existingCodes.has(s.code) && taskByCode.has(s.consumingActivityCode)
     );
 
@@ -177,11 +199,19 @@ export async function POST(
     return ok(
       {
         created,
-        skipped: [...existingCodes],
+        relinked,
+        skipped: [...existingCodes].filter((c) => !relinked.includes(c)),
         message:
-          created.length === 0
+          created.length === 0 && relinked.length === 0
             ? "No new packages to seed."
-            : `Seeded ${created.length} long-lead package(s).`,
+            : [
+                created.length ? `Seeded ${created.length} long-lead package(s).` : null,
+                relinked.length
+                  ? `Reconnected ${relinked.length} package(s) orphaned by a schedule regeneration.`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" "),
       },
       created.length ? 201 : 200
     );
