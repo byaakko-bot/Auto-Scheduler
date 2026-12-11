@@ -8,12 +8,28 @@ import { PHASE_ORDER, phaseColor } from "./constants";
 import { buildScheduleNodes } from "./dependencyBuilder";
 import { calculateTaskDurations } from "./durationCalculator";
 import { solve } from "./cpmSolver";
-import { selectTemplate } from "./templateSelector";
+import { selectTemplate, templateNameFor } from "./templateSelector";
+import {
+  assignmentsFromSchedule,
+  capacitiesFor,
+  detectResourceConflicts,
+} from "./resources";
+import {
+  deriveLocations,
+  expandForLocations,
+  inputsForOneLocation,
+} from "./locations";
+import {
+  describeBlockedMonths,
+  isWeatherBlocked,
+  minTempFor,
+} from "./weather";
 import type {
   FeasibilityReport,
   GeneratedSchedule,
   GeneratedTask,
   ProjectInputs,
+  ScheduleConstraint,
 } from "./types";
 
 export * from "./types";
@@ -21,9 +37,90 @@ export { raciForPhase, DEFAULT_RACI } from "./raciAssigner";
 export { phaseColor, PHASE_COLORS, METHOD_MODIFIERS } from "./constants";
 export { CircularDependencyError, solve, solveCPM } from "./cpmSolver";
 
+/** Networks whose structure is erected dry rather than poured in place. */
+const DRY_STRUCTURE_TEMPLATES = new Set([
+  "MODULAR",
+  "PRECAST_CONCRETE",
+  "AAC_PANELS",
+  "INDUSTRIAL_STEEL",
+]);
+
 function phaseRank(phase: string): number {
   const idx = PHASE_ORDER.indexOf(phase);
   return idx === -1 ? 999 : idx;
+}
+
+/**
+ * Weather is applied by re-solving, because the allowance depends on the
+ * dates and the dates depend on the allowance. Allowances only grow, so this
+ * settles; the cap is there so a pathological network cannot spin.
+ */
+/**
+ * How far an activity may be pushed looking for a workable day. A trade
+ * blocked every month of the year would otherwise search forever; two years
+ * of working days is far past the point where the answer is "this trade
+ * cannot work in this climate" rather than a date.
+ */
+const MAX_DEFER_WORKING_DAYS = 500;
+
+const MAX_WEATHER_PASSES = 6;
+
+interface WeatherAllowance {
+  days: number;
+  why: string;
+  /**
+   * Working-day offset the activity cannot start before, because the day its
+   * predecessors free it up is one its trade cannot work. Undefined when the
+   * activity can start on time and only loses days part-way through.
+   */
+  deferTo?: number;
+}
+
+/**
+ * Combines a weather deferral with whatever constraint the activity already
+ * carried.
+ *
+ * A project may already pin an activity - a must-start-on for a site handover,
+ * a finish-no-later-than for a contractual milestone. The weather deferral is
+ * a "no earlier than", so it composes with another SNET by taking the later of
+ * the two, and otherwise defers to the constraint the planner set: a date
+ * somebody chose outranks one this model inferred from a monthly mean. Those
+ * activities still get the span allowance, so the cold is not simply ignored.
+ */
+export function mergedConstraint(
+  existing: ScheduleConstraint | undefined,
+  deferTo: number | undefined
+): ScheduleConstraint | undefined {
+  if (deferTo === undefined || deferTo <= 0) return existing;
+  if (!existing) return { type: "SNET", offset: deferTo };
+  if (existing.type === "SNET") {
+    return { type: "SNET", offset: Math.max(existing.offset, deferTo) };
+  }
+  return existing;
+}
+
+/**
+ * The climate's cost to a programme, summarised from the activities it moved.
+ */
+function weatherSummary(
+  tasks: { code: string; weatherDelayDays?: number; durationBasis?: string }[]
+): { deferredTasks: number; lostWorkingDays: number; worstTaskCode?: string } {
+  let deferredTasks = 0;
+  let lostWorkingDays = 0;
+  let worstTaskCode: string | undefined;
+  let worst = 0;
+
+  for (const t of tasks) {
+    if ((t.durationBasis ?? "").includes("waits for a month")) deferredTasks++;
+    const lost = t.weatherDelayDays ?? 0;
+    lostWorkingDays += lost;
+    if (lost > worst) {
+      worst = lost;
+      worstTaskCode = t.code;
+    }
+  }
+
+  return { deferredTasks, lostWorkingDays, worstTaskCode };
 }
 
 // The ScheduleEngine is pure: it accepts inputs and returns a fully-dated,
@@ -38,13 +135,156 @@ export class ScheduleEngine {
     });
   }
 
+  /**
+   * Working days each activity loses to months its trade cannot work in.
+   *
+   * Counts real working days in the activity's own window, so a trade that
+   * finishes in October loses nothing and one that runs into November loses
+   * only the part that falls there. Mutates the map it is given so growth can
+   * be detected across passes.
+   */
+  private weatherAllowances(
+    tasks: {
+      code: string;
+      baseCode?: string;
+      phase: string;
+      durationDays: number;
+    }[],
+    result: { nodes: { taskId: string; es: number; ef: number }[] },
+    templateName: string,
+    into: Map<string, WeatherAllowance> = new Map()
+  ): Map<string, WeatherAllowance> & { grew: boolean } {
+    const climate = this.inputs.climate;
+    const out = into as Map<string, WeatherAllowance> & { grew: boolean };
+    out.grew = false;
+    if (!climate) return out;
+
+    // A frame that is bolted or craned together is not waiting for anything
+    // to cure, so it is not stopped by the cold the way a poured one is.
+    const isDryStructure = DRY_STRUCTURE_TEMPLATES.has(templateName);
+    const byId = new Map(result.nodes.map((n) => [n.taskId, n]));
+
+    for (const task of tasks) {
+      const node = byId.get(task.code);
+      if (!node || task.durationDays <= 0) continue;
+
+      const minTemp = minTempFor(
+        task.baseCode ?? task.code,
+        task.phase,
+        isDryStructure
+      );
+      if (minTemp === null) continue;
+
+      // An activity whose predecessors free it up inside a closed season does
+      // not begin at a crawl: it waits. Find the first working day its trade
+      // can actually start, and treat that as a start constraint.
+      let startOffset = node.es;
+      let deferred = 0;
+      while (
+        isWeatherBlocked(
+          workingDayDate(this.inputs.startDate, startOffset, this.calendar),
+          minTemp,
+          climate
+        ) &&
+        deferred < MAX_DEFER_WORKING_DAYS
+      ) {
+        startOffset++;
+        deferred++;
+      }
+
+      // From that start, count the working days it still loses to a season
+      // closing part-way through - a long run of blockwork begun in October
+      // stops in November whatever its start date.
+      const span = Math.max(node.ef - node.es, 1);
+      let blocked = 0;
+      for (let offset = startOffset; offset < startOffset + span; offset++) {
+        const day = workingDayDate(this.inputs.startDate, offset, this.calendar);
+        if (isWeatherBlocked(day, minTemp, climate)) blocked++;
+      }
+
+      const existing = out.get(task.code);
+      const previousDays = existing?.days ?? 0;
+      const previousDefer = existing?.deferTo ?? 0;
+      // Allowances only ever grow, which is what makes the iteration settle.
+      const days = Math.max(blocked, previousDays);
+      const deferTo = Math.max(startOffset, previousDefer);
+
+      if (days > previousDays || deferTo > previousDefer) {
+        const why =
+          `${task.phase.toLowerCase()} stops below ${minTemp} °C in ` +
+          `${climate.name}, which rules out ${describeBlockedMonths(minTemp, climate)}`;
+        out.set(task.code, {
+          days,
+          why,
+          deferTo: deferTo > node.es || deferTo > previousDefer ? deferTo : existing?.deferTo,
+        });
+        out.grew = true;
+      }
+    }
+
+    return out;
+  }
+
   generate(): GeneratedSchedule {
-    const template = selectTemplate(
+    // The template name is resolved once and carried through, because some
+    // activity codes mean different things in different networks: F2 is
+    // basement walls in the residential template and holding-down bolts in
+    // the industrial one.
+    const templateName = templateNameFor(
       this.inputs.buildingType,
       this.inputs.constructionMethod
     );
+    const template = selectTemplate(
+      this.inputs.buildingType,
+      this.inputs.constructionMethod,
+      {
+        numberOfBasements: this.inputs.numberOfBasements,
+        numberOfFloors: this.inputs.numberOfFloors,
+      }
+    );
 
-    const withDurations = calculateTaskDurations(template, this.inputs);
+    // House-by-house scheduling. Durations are worked out twice on purpose:
+    // a project-level activity like design is sized from the whole scheme,
+    // while a location's foundations are sized from one house. Doing it once
+    // with either set of inputs gets one of the two badly wrong.
+    const plan = deriveLocations(this.inputs);
+    const expanding = this.inputs.perLocation === true && plan.locations.length > 1;
+
+    let withDurations: ReturnType<typeof calculateTaskDurations>;
+    if (expanding) {
+      const expanded = expandForLocations(
+        template,
+        plan,
+        this.inputs.crews ?? 1
+      );
+      const oneLocation = inputsForOneLocation(this.inputs, plan);
+
+      const projectSized = new Map(
+        calculateTaskDurations(
+          expanded.filter((t) => t.baseCode === undefined),
+          this.inputs,
+          { templateName }
+        ).map((t) => [t.code, t])
+      );
+      const locationSized = calculateTaskDurations(
+        expanded.filter((t) => t.baseCode !== undefined),
+        oneLocation,
+        { templateName }
+      );
+
+      // Rebuilt in the template's own order, so the schedule still reads
+      // design-to-handover rather than grouping by location.
+      const byCode = new Map([
+        ...projectSized,
+        ...locationSized.map((t) => [t.code, t] as const),
+      ]);
+      withDurations = expanded.map((t) => byCode.get(t.code)!);
+    } else {
+      withDurations = calculateTaskDurations(template, this.inputs, {
+        templateName,
+      });
+    }
+
     const nodes = buildScheduleNodes(withDurations);
 
     // A target end date becomes a real CPM deadline, so activities that cannot
@@ -58,11 +298,70 @@ export class ScheduleEngine {
           ) + 1
         : undefined;
 
-    const result = solve(nodes, {
-      deadline,
-      nearCriticalThreshold: this.inputs.nearCriticalThreshold,
-      watchThreshold: this.inputs.watchThreshold,
-    });
+    const solveOnce = (ns: typeof nodes) =>
+      solve(ns, {
+        deadline,
+        nearCriticalThreshold: this.inputs.nearCriticalThreshold,
+        watchThreshold: this.inputs.watchThreshold,
+      });
+
+    let result = solveOnce(nodes);
+
+    // Weather has to be applied after the dates are known, because what a
+    // trade loses to winter depends on when it is scheduled — and extending
+    // it moves the work later, which can expose it to more winter. So this
+    // iterates. Allowances only ever grow, so it settles rather than
+    // oscillating, and it is capped regardless.
+    const weather = this.weatherAllowances(withDurations, result, templateName);
+    if (weather.size > 0) {
+      for (let pass = 0; pass < MAX_WEATHER_PASSES; pass++) {
+        const adjusted = nodes.map((n) => {
+          const allowance = weather.get(n.taskId);
+          return {
+            ...n,
+            durationDays: n.durationDays + (allowance?.days ?? 0),
+            // The deferral is a real start constraint, so the solver carries
+            // it through to every successor and the float either side is
+            // computed against it. Stretching the activity instead would have
+            // left its predecessors looking as though they had slack.
+            constraint: mergedConstraint(n.constraint, allowance?.deferTo),
+          };
+        });
+        result = solveOnce(adjusted);
+        const next = this.weatherAllowances(withDurations, result, templateName, weather);
+        if (!next.grew) break;
+      }
+      // The allowance is deliberately NOT added to durationDays. The work
+      // content is still twenty days of pouring; it is spread across a
+      // five-month shutdown. Folding the two together would report an
+      // activity a planner cannot resource — and the recovery route divides
+      // quantity by duration to size a crew, so it would have derived a gang
+      // of nearly zero men.
+      for (const t of withDurations) {
+        const allowance = weather.get(t.code);
+        if (!allowance) continue;
+        if (allowance.days === 0 && !allowance.deferTo) continue;
+        t.weatherDelayDays = allowance.days;
+        const waited = allowance.deferTo ?? 0;
+        const parts: string[] = [];
+        if (waited > 0) {
+          parts.push(
+            `The activity waits for a month its trade can work in before it starts`
+          );
+        }
+        if (allowance.days > 0) {
+          parts.push(
+            `${waited > 0 ? "It then spans" : "The activity spans"} a further ` +
+              `${allowance.days} working day(s) it cannot work`
+          );
+        }
+        if (parts.length === 0) continue;
+        t.durationBasis =
+          `${t.durationBasis} ${parts.join(", and ")}: ${allowance.why}. ` +
+          `Work content is unchanged at ${t.durationDays} day(s).`;
+      }
+    }
+
     const solvedById = new Map(result.nodes.map((n) => [n.taskId, n]));
 
     const start = this.inputs.startDate;
@@ -94,6 +393,13 @@ export class ScheduleEngine {
         color: phaseColor(t.phase),
         quantity: t.quantity,
         quantityUnit: t.quantityUnit,
+        // Carried through so the loading profile can tell which gang an
+        // activity belongs to. Without these the conflict detector is handed
+        // an empty list and reports a clean schedule whatever the truth.
+        locationId: t.locationId,
+        locationLabel: t.locationLabel,
+        baseCode: t.baseCode,
+        weatherDelayDays: t.weatherDelayDays,
         durationBasis: t.durationBasis,
         quantityDerivation: t.quantityDerivation,
         productivityCode: t.productivityCode,
@@ -127,10 +433,26 @@ export class ScheduleEngine {
     return {
       tasks,
       projectDurationWorkingDays: result.projectDuration,
+      weather: weatherSummary(withDurations),
       projectEndDate,
       criticalPathCodes: tasks.filter((t) => t.isCritical).map((t) => t.code),
       criticalPaths: result.criticalPaths,
       feasibility,
+      locations: expanding
+        ? plan.locations.map((l) => ({ id: l.id, label: l.label }))
+        : undefined,
+      // Checked rather than assumed. The crew-return edges should make this
+      // empty, so anything in it means the levelling and the capacity model
+      // disagree - which is worth knowing loudly rather than trusting.
+      resourceConflicts: expanding
+        ? (() => {
+            const assignments = assignmentsFromSchedule(tasks);
+            return detectResourceConflicts(
+              assignments,
+              capacitiesFor(assignments, this.inputs.crews ?? 1)
+            );
+          })()
+        : undefined,
     };
   }
 }

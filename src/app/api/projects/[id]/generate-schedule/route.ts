@@ -4,7 +4,9 @@ import { ensureProjectParties, fail, handleError, ok } from "@/lib/api";
 import { CircularDependencyError, ScheduleEngine } from "@/engine";
 import { generateWithinTarget } from "@/engine/fit";
 import { DEFAULT_PRODUCTIVITY } from "@/engine/constants";
+import { overridesFrom, type RateOverrideMap } from "@/engine/productivity";
 import { raciForPhase } from "@/engine/raciAssigner";
+import { climateForCity, projectHolidays } from "@/engine/weather";
 import { titleCase } from "@/lib/utils";
 import type {
   BuildingType,
@@ -41,22 +43,61 @@ export async function POST(
       );
     }
 
-    const crewSize: number = body.crewSize ?? 20;
-    const permitWeeks: number | undefined = body.permitWeeks ?? undefined;
-    const productivityRates: ProductivityRates =
-      body.productivityRates ?? DEFAULT_PRODUCTIVITY;
+    // Persisted on the project, with the request body as an override for
+    // one-off what-ifs. The other way round meant a regenerate with no body
+    // silently reset the project to one crew on library defaults.
+    const crewSize: number = body.crewSize ?? project.crewSize;
+    const permitWeeks: number | undefined =
+      body.permitWeeks ?? project.permitWeeks ?? undefined;
+    // Productivity the project states, keyed on the library's rate codes and
+    // applied over the library. Only the output figure is taken: unit, basis
+    // and reference crew stay the library's, so a stated figure cannot
+    // silently change what is being divided.
+    const productivityOverrides = overridesFrom(
+      (body.productivityOverrides ??
+        project.productivityOverrides) as RateOverrideMap | null
+    );
 
-    const holidays = await db.publicHoliday.findMany({
+    const storedHolidays = await db.publicHoliday.findMany({
       where: { projectId: project.id },
     });
 
-    // Separate blocks drive facade quantity: eleven small buildings have far
-    // more external wall than one block of the same total area.
+    // PublicHoliday rows were read here and in the recovery route, and nothing
+    // in the product ever wrote one, so every schedule was built on a calendar
+    // with no statutory holidays in it. Rather than seed rows nobody can edit
+    // yet, the known fixed-date holidays for the project's country are
+    // generated for the years the programme spans and merged with whatever is
+    // stored. Stored rows win, so a planner's own entry is never overwritten.
+    const holidays = projectHolidays(
+      storedHolidays.map((h) => h.date),
+      project.country,
+      project.startDate.getUTCFullYear()
+    );
+
+    // Seasonal working windows, for the one city whose climate is known.
+    // Anywhere else is scheduled as though weather does not exist, which is
+    // what every project did before and is visible as such rather than
+    // silently applying Astana's winter to a job in Dubai.
+    const climate = climateForCity(project.city);
+
+    // Separate blocks drive facade quantity — eleven small buildings have far
+    // more external wall than one block of the same total area — and govern
+    // how many times a structural cycle has to repeat, because a gang pours
+    // one building at a time.
+    //
+    // This was read from a count of Building rows, and nothing in the product
+    // ever creates those rows, so every project resolved to a single building
+    // however many it actually had. It is now a field on the project, with
+    // the Building count kept only as a fallback for a project that predates
+    // the column and really does have building records.
     const buildingCount = await db.building.count({
       where: { projectId: project.id },
     });
-    const numberOfBuildings = body.numberOfBuildings ?? Math.max(buildingCount, 1);
-    const crews: number = body.crews ?? 1;
+    const numberOfBuildings =
+      body.numberOfBuildings ??
+      Math.max(project.numberOfBuildings, buildingCount, 1);
+
+    const crews: number = body.crews ?? project.crewsPerTrade;
 
     // When a target date is set, default to fitting the schedule inside it by
     // resourcing the work rather than reporting an overrun. Durations are never
@@ -71,16 +112,25 @@ export async function POST(
       numberOfUnits: project.numberOfUnits ?? 1,
       numberOfBasements: project.numberOfBasements,
       numberOfBuildings,
+      perLocation: body.perLocation ?? project.perLocation,
+      // Modular only. Null means not stated, and the takeoff says so rather
+      // than hiding behind a number nobody chose.
+      moduleCount: body.moduleCount ?? project.moduleCount ?? undefined,
       crewSize,
       crews,
-      productivityRates,
+      // The generic seven-field set is now internal: it only backs the
+      // fallback formulas for activities that have no rate binding. What a
+      // planner states reaches the schedule through productivityOverrides.
+      productivityRates: DEFAULT_PRODUCTIVITY,
+      productivityOverrides,
       constructionMethod: project.constructionMethod as ConstructionMethod,
       buildingType: project.buildingType as BuildingType,
       startDate: project.startDate,
       targetEndDate: project.targetEndDate ?? undefined,
       workingDaysPerWeek: project.workingDaysPerWeek,
       workingHoursPerDay: project.workingHoursPerDay,
-      holidays: holidays.map((h) => h.date),
+      holidays,
+      climate,
       permitWeeks,
       nearCriticalThreshold: project.nearCriticalThresholdDays,
       watchThreshold: project.watchThresholdDays,
@@ -177,6 +227,12 @@ export async function POST(
           plannedStartDate: t.plannedStartDate,
           plannedEndDate: t.plannedEndDate,
           durationDays: t.durationDays,
+          weatherDelayDays: t.weatherDelayDays ?? null,
+          locationId: t.locationId ?? null,
+          durationBasis: t.durationBasis ?? null,
+          quantityDerivation: t.quantityDerivation ?? null,
+          productivityCode: t.productivityCode ?? null,
+          locationLabel: t.locationLabel ?? null,
           isCritical: t.isCritical,
           isMilestone: t.isMilestone,
           floatDays: t.floatDays,
@@ -217,6 +273,11 @@ export async function POST(
       taskCount: schedule.tasks.length,
       projectEndDate: schedule.projectEndDate,
       durationWorkingDays: schedule.projectDurationWorkingDays,
+      // Returned alongside the duration because the duration alone misleads
+      // when a season gates the job: it is elapsed working days from this
+      // project's own start, so a later start can report a shorter programme
+      // while finishing later.
+      weather: schedule.weather,
       criticalPathCount: schedule.criticalPathCodes.length,
       criticalPaths: schedule.criticalPaths,
       feasibility: schedule.feasibility,

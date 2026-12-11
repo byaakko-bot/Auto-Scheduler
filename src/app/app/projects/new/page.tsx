@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import AiIntake, { type AppliedValues } from "@/components/app/AiIntake";
 import {
   Building2,
   Check,
@@ -16,7 +17,7 @@ import {
 } from "@/lib/constants";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
-import { DEFAULT_PRODUCTIVITY } from "@/engine/constants";
+import { ProductivityRatesEditor } from "@/components/app/ProductivityRatesEditor";
 
 const STEPS = [
   "Identity",
@@ -40,13 +41,18 @@ interface FormState {
   numberOfFloors: number;
   numberOfUnits: number;
   numberOfBasements: number;
+  numberOfBuildings: number;
+  perLocation: boolean;
+  moduleCount: number;
   startDate: string;
   targetEndDate: string;
   workingDaysPerWeek: number;
   workingHoursPerDay: number;
   crewSize: number;
+  crewsPerTrade: number;
   permitWeeks: number;
-  productivityRates: typeof DEFAULT_PRODUCTIVITY;
+  /** Only the library rate codes the planner has actually changed. */
+  productivityOverrides: Record<string, number>;
 }
 
 const initial: FormState = {
@@ -62,14 +68,21 @@ const initial: FormState = {
   totalAreaSqm: 3600,
   numberOfFloors: 6,
   numberOfUnits: 36,
-  numberOfBasements: 1,
+  // Zero, not one. A default that quietly adds a basement adds excavation,
+  // tanking and a retaining-wall cycle to a project nobody said had one -
+  // which is the first bug this engine work set out to fix.
+  numberOfBasements: 0,
+  numberOfBuildings: 1,
+  perLocation: false,
+  moduleCount: 0,
   startDate: new Date().toISOString().slice(0, 10),
   targetEndDate: "",
   workingDaysPerWeek: 6,
   workingHoursPerDay: 8,
   crewSize: 20,
+  crewsPerTrade: 1,
   permitWeeks: 6,
-  productivityRates: { ...DEFAULT_PRODUCTIVITY },
+  productivityOverrides: {},
 };
 
 function codeFromName(name: string): string {
@@ -93,9 +106,41 @@ export default function NewProjectWizard() {
   const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [error, setError] = useState("");
+  /** Fields an extraction read past without answering. */
+  const [unanswered, setUnanswered] = useState<Set<string>>(new Set());
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
+  }
+
+  /**
+   * Values the user ticked in the AI panel. Each one is coerced to the type
+   * the form field holds - the extraction is validated server-side, but a
+   * number arriving as a string would still render as a broken input.
+   */
+  function applyExtracted(values: AppliedValues, missing: string[] = []) {
+    setUnanswered(new Set(missing));
+    setForm((f) => {
+      const next: FormState = { ...f };
+      for (const [key, raw] of Object.entries(values)) {
+        if (!(key in next)) continue;
+        const current = next[key as keyof FormState];
+        if (typeof current === "number") {
+          const n = Number(raw);
+          if (Number.isFinite(n)) {
+            (next[key as keyof FormState] as number) = n;
+          }
+        } else if (typeof current === "string") {
+          (next[key as keyof FormState] as string) = String(raw);
+        }
+      }
+      // A project code is never in a BOQ, so derive it from the name the same
+      // way typing the name does - unless the user has already set one.
+      if (values.name && (!f.code || f.code === codeFromName(f.name))) {
+        next.code = codeFromName(String(values.name));
+      }
+      return next;
+    });
   }
 
   const canNext = () => {
@@ -128,13 +173,17 @@ export default function NewProjectWizard() {
           numberOfFloors: Number(form.numberOfFloors),
           numberOfUnits: Number(form.numberOfUnits) || null,
           numberOfBasements: Number(form.numberOfBasements) || 0,
+          numberOfBuildings: Number(form.numberOfBuildings) || 1,
+          perLocation: form.perLocation,
+          moduleCount: Number(form.moduleCount) || null,
           startDate: form.startDate,
           targetEndDate: form.targetEndDate || null,
           workingDaysPerWeek: Number(form.workingDaysPerWeek),
           workingHoursPerDay: Number(form.workingHoursPerDay),
           crewSize: Number(form.crewSize),
+          crewsPerTrade: Number(form.crewsPerTrade) || 1,
           permitWeeks: Number(form.permitWeeks) || null,
-          productivityRates: form.productivityRates,
+          productivityOverrides: form.productivityOverrides,
         }),
       });
       const created = await res.json();
@@ -146,11 +195,10 @@ export default function NewProjectWizard() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            crewSize: Number(form.crewSize),
-            permitWeeks: Number(form.permitWeeks) || undefined,
-            productivityRates: form.productivityRates,
-          }),
+          // Resourcing is read from the project, which now stores it, so a
+          // later regenerate reproduces this schedule rather than reverting
+          // to one crew on library defaults.
+          body: JSON.stringify({}),
         }
       );
       const genResult = await gen.json();
@@ -216,6 +264,7 @@ export default function NewProjectWizard() {
       <div className="mt-8 rounded-xl border border-border bg-white p-6 shadow-sm">
         {step === 1 && (
           <div className="space-y-4">
+            <AiIntake onApply={applyExtracted} />
             <Field label="Project name">
               <input
                 className={inputCls}
@@ -326,10 +375,18 @@ export default function NewProjectWizard() {
             <Field label="Floors above ground">
               <input type="number" className={inputCls} value={form.numberOfFloors} onChange={(e) => set("numberOfFloors", Number(e.target.value))} />
             </Field>
-            <Field label="Basement levels">
+            <Field label="Basement levels" unanswered={unanswered.has("numberOfBasements")}>
               <input type="number" className={inputCls} value={form.numberOfBasements} onChange={(e) => set("numberOfBasements", Number(e.target.value))} />
             </Field>
-            <Field label="Number of units">
+            <Field label="Separate buildings" hint="Twelve houses are twelve structural cycles, not one — a gang pours one building at a time.">
+              <input type="number" min={1} className={inputCls} value={form.numberOfBuildings} onChange={(e) => set("numberOfBuildings", Number(e.target.value))} />
+            </Field>
+            {form.constructionMethod === "MODULAR" && (
+              <Field label="Volumetric modules" hint="Stated, not derived — a one-bedroom flat is often one module and a three-bedroom house three or four. Left at zero, one module per unit is assumed.">
+                <input type="number" min={0} className={inputCls} value={form.moduleCount} onChange={(e) => set("moduleCount", Number(e.target.value))} />
+              </Field>
+            )}
+            <Field label="Number of units" unanswered={unanswered.has("numberOfUnits")}>
               <input type="number" className={inputCls} value={form.numberOfUnits} onChange={(e) => set("numberOfUnits", Number(e.target.value))} />
             </Field>
           </div>
@@ -340,7 +397,7 @@ export default function NewProjectWizard() {
             <Field label="Start date">
               <input type="date" className={inputCls} value={form.startDate} onChange={(e) => set("startDate", e.target.value)} />
             </Field>
-            <Field label="Target completion (optional)">
+            <Field label="Target completion (optional)" unanswered={unanswered.has("targetEndDate")}>
               <input type="date" className={inputCls} value={form.targetEndDate} onChange={(e) => set("targetEndDate", e.target.value)} />
             </Field>
             <Field label="Working days / week">
@@ -359,10 +416,13 @@ export default function NewProjectWizard() {
         {step === 5 && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <Field label="Crew size (main discipline)">
-                <input type="number" className={inputCls} value={form.crewSize} onChange={(e) => set("crewSize", Number(e.target.value))} />
+              <Field label="Workers per crew" hint="Defines what one gang is. The rate library quotes gang output, so this does not change output on its own.">
+                <input type="number" min={1} className={inputCls} value={form.crewSize} onChange={(e) => set("crewSize", Number(e.target.value))} />
               </Field>
-              <Field label="Permitting (weeks)">
+              <Field label="Crews per trade" unanswered={unanswered.has("crewsPerTrade")} hint="How many gangs are on site. This is the figure that divides the work.">
+                <input type="number" min={1} className={inputCls} value={form.crewsPerTrade} onChange={(e) => set("crewsPerTrade", Number(e.target.value))} />
+              </Field>
+              <Field label="Permitting (weeks)" unanswered={unanswered.has("permitWeeks")}>
                 <input type="number" className={inputCls} value={form.permitWeeks} onChange={(e) => set("permitWeeks", Number(e.target.value))} />
               </Field>
             </div>
@@ -372,37 +432,17 @@ export default function NewProjectWizard() {
               onClick={() => setShowAdvanced((s) => !s)}
               className="text-sm font-medium text-blue-600"
             >
-              {showAdvanced ? "Hide" : "Show"} advanced productivity rates
+              {showAdvanced ? "Hide" : "Show"} productivity rates
+              {Object.keys(form.productivityOverrides).length > 0
+                ? ` (${Object.keys(form.productivityOverrides).length} changed)`
+                : ""}
             </button>
 
             {showAdvanced && (
-              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                {(
-                  [
-                    ["foundationM3PerDay", "Foundation m³/day"],
-                    ["structureFloorDays", "Structure days/floor"],
-                    ["masonryM2PerDay", "Masonry m²/day"],
-                    ["plasteringM2PerDay", "Plastering m²/day"],
-                    ["flooringM2PerDay", "Flooring m²/day"],
-                    ["mepRoughInDaysPerFloor", "MEP rough-in days/floor"],
-                    ["paintingM2PerDay", "Painting m²/day"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <Field key={key} label={label}>
-                    <input
-                      type="number"
-                      className={inputCls}
-                      value={form.productivityRates[key]}
-                      onChange={(e) =>
-                        set("productivityRates", {
-                          ...form.productivityRates,
-                          [key]: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </Field>
-                ))}
-              </div>
+              <ProductivityRatesEditor
+                value={form.productivityOverrides}
+                onChange={(next) => set("productivityOverrides", next)}
+              />
             )}
 
             <div className="rounded-lg bg-blue-50 p-4 text-sm text-blue-800">
@@ -453,15 +493,33 @@ const inputCls =
 
 function Field({
   label,
+  hint,
+  unanswered,
   children,
 }: {
   label: string;
+  hint?: string;
+  /**
+   * The document was read and did not answer this one, so whatever is in the
+   * box is this form's default rather than anything about the project. Worth
+   * saying at the field: a default basement level is a phantom storey, and
+   * the panel that explains it lives back on step one.
+   */
+  unanswered?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
       {children}
+      {unanswered ? (
+        <span className="mt-1 block text-xs leading-snug text-amber-700">
+          The document did not say — this is the default, not a reading.
+        </span>
+      ) : null}
+      {hint ? (
+        <span className="mt-1 block text-xs leading-snug text-slate-500">{hint}</span>
+      ) : null}
     </label>
   );
 }

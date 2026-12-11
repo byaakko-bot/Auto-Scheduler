@@ -1,6 +1,7 @@
 import { db } from "./prisma";
 import { buildCalendar, workingDayDate, type WorkingCalendar } from "@/engine/calendarEngine";
 import type { DependencyType, ScheduleNode } from "@/engine/types";
+import { projectHolidays } from "@/engine/weather";
 
 export interface LoadedNetwork {
   project: NonNullable<Awaited<ReturnType<typeof db.project.findUnique>>>;
@@ -23,7 +24,7 @@ export async function loadNetwork(
   const project = await db.project.findUnique({ where: { id: projectId } });
   if (!project) return null;
 
-  const [tasks, deps, holidays] = await Promise.all([
+  const [tasks, deps, storedHolidays] = await Promise.all([
     db.task.findMany({ where: { projectId }, orderBy: { sortOrder: "asc" } }),
     db.dependency.findMany({
       where: { predecessor: { projectId } },
@@ -34,6 +35,15 @@ export async function loadNetwork(
     }),
     db.publicHoliday.findMany({ where: { projectId } }),
   ]);
+
+  // Same calendar the generator used: stored rows plus the country's known
+  // fixed-date holidays. If these two disagreed, a re-solve would move dates
+  // the user never changed.
+  const holidays = projectHolidays(
+    storedHolidays.map((h) => h.date),
+    project.country,
+    project.startDate.getUTCFullYear()
+  );
 
   const predecessorsOf = new Map<
     string,
@@ -74,7 +84,7 @@ export async function loadNetwork(
     nodes,
     calendar: buildCalendar(
       project.workingDaysPerWeek,
-      holidays.map((h) => h.date),
+      holidays,
       { hoursPerDay: project.workingHoursPerDay }
     ),
     codeToId: new Map(tasks.map((t) => [t.code, t.id])),

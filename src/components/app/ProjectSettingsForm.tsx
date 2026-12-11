@@ -1,5 +1,7 @@
 "use client";
 
+import { ProductivityRatesEditor } from "@/components/app/ProductivityRatesEditor";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, Loader2, RefreshCw } from "lucide-react";
@@ -22,6 +24,14 @@ export interface ProjectSettings {
   numberOfFloors: number;
   numberOfUnits: number;
   numberOfBasements: number;
+  numberOfBuildings: number;
+  perLocation: boolean;
+  moduleCount: number;
+  crewSize: number;
+  crewsPerTrade: number;
+  permitWeeks: number;
+  /** Only the library rate codes changed on this project. */
+  productivityOverrides: Record<string, number>;
   startDate: string;
   targetEndDate: string;
   workingDaysPerWeek: number;
@@ -91,6 +101,13 @@ export function ProjectSettingsForm({
           numberOfFloors: Number(form.numberOfFloors),
           numberOfUnits: Number(form.numberOfUnits),
           numberOfBasements: Number(form.numberOfBasements),
+          numberOfBuildings: Number(form.numberOfBuildings) || 1,
+          perLocation: form.perLocation,
+          moduleCount: Number(form.moduleCount) || null,
+          crewSize: Number(form.crewSize) || 1,
+          crewsPerTrade: Number(form.crewsPerTrade) || 1,
+          permitWeeks: Number(form.permitWeeks) || null,
+          productivityOverrides: form.productivityOverrides,
           startDate: form.startDate,
           targetEndDate: form.targetEndDate || null,
           workingDaysPerWeek: Number(form.workingDaysPerWeek),
@@ -242,11 +259,129 @@ export function ProjectSettingsForm({
             <label className={labelCls}>Basements</label>
             <input
               type="number"
+              min={0}
               className={inputCls}
               value={form.numberOfBasements}
               onChange={(e) => set("numberOfBasements", Number(e.target.value))}
             />
           </div>
+          <div>
+            <label className={labelCls}>Separate buildings</label>
+            <input
+              type="number"
+              min={1}
+              className={inputCls}
+              value={form.numberOfBuildings}
+              onChange={(e) => set("numberOfBuildings", Number(e.target.value))}
+            />
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              Twelve houses are twelve structural cycles, not one — a gang
+              pours one building at a time.
+            </p>
+          </div>
+          {(Number(form.numberOfBuildings) > 1 ||
+            Number(form.numberOfFloors) > 1) && (
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                  checked={form.perLocation}
+                  onChange={(e) => set("perLocation", e.target.checked)}
+                />
+                <span>
+                  <span className="text-sm font-medium text-slate-900">
+                    Schedule house by house
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-snug text-slate-500">
+                    One set of activities per building (or per floor in a
+                    stacked building) instead of one for the whole job. Trades
+                    then work different locations at once and a gang moves
+                    between them. This changes the shape of the schedule, not
+                    just its dates — regenerate after turning it on.
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+          {form.constructionMethod === "MODULAR" && (
+            <div>
+              <label className={labelCls}>Volumetric modules</label>
+              <input
+                type="number"
+                min={0}
+                className={inputCls}
+                value={form.moduleCount}
+                onChange={(e) => set("moduleCount", Number(e.target.value))}
+              />
+              <p className="mt-1 text-xs leading-snug text-slate-500">
+                Stated, not derived — a one-bedroom flat is often one module
+                and a three-bedroom house three or four. Left at zero, one
+                module per unit is assumed.
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Resourcing</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label className={labelCls}>Workers per crew</label>
+            <input
+              type="number"
+              min={1}
+              className={inputCls}
+              value={form.crewSize}
+              onChange={(e) => set("crewSize", Number(e.target.value))}
+            />
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              Defines what one gang is. The rate library quotes gang output,
+              so this does not change output on its own.
+            </p>
+          </div>
+          <div>
+            <label className={labelCls}>Crews per trade</label>
+            <input
+              type="number"
+              min={1}
+              className={inputCls}
+              value={form.crewsPerTrade}
+              onChange={(e) => set("crewsPerTrade", Number(e.target.value))}
+            />
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              How many gangs are on site. This is the figure that divides the
+              work.
+            </p>
+          </div>
+          <div>
+            <label className={labelCls}>Permitting (weeks)</label>
+            <input
+              type="number"
+              min={0}
+              className={inputCls}
+              value={form.permitWeeks}
+              onChange={(e) => set("permitWeeks", Number(e.target.value))}
+            />
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              Calendar weeks of statutory review, converted to working days.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Productivity rates</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ProductivityRatesEditor
+            value={form.productivityOverrides}
+            onChange={(next) => set("productivityOverrides", next)}
+          />
         </CardContent>
       </Card>
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { unknownRateCodes } from "@/engine/productivity";
 
 export const BUILDING_TYPE_VALUES = [
   "RESIDENTIAL_APARTMENT",
@@ -25,15 +26,23 @@ export const CONSTRUCTION_METHOD_VALUES = [
   "HYBRID",
 ] as const;
 
-export const productivityRatesSchema = z.object({
-  foundationM3PerDay: z.number().positive(),
-  structureFloorDays: z.number().positive(),
-  masonryM2PerDay: z.number().positive(),
-  plasteringM2PerDay: z.number().positive(),
-  flooringM2PerDay: z.number().positive(),
-  mepRoughInDaysPerFloor: z.number().positive(),
-  paintingM2PerDay: z.number().positive(),
-});
+/**
+ * Productivity a project states, keyed on the library's own rate codes.
+ *
+ * This replaced seven generic fields (foundationM3PerDay, masonryM2PerDay and
+ * so on) that did not line up with anything the engine measures: masonry was
+ * quoted at 8 m²/day against an AAC panel rate of 80, so feeding the form
+ * through as it stood added 107 days to a project nobody had edited. Keying
+ * on the rate code means a figure is compared with the figure it replaces.
+ *
+ * An unknown code is rejected here rather than dropped silently, because a
+ * misspelled code would otherwise look like a rate that had been set.
+ */
+export const productivityOverridesSchema = z
+  .record(z.string(), z.number().positive())
+  .refine((map) => unknownRateCodes(map).length === 0, (map) => ({
+    message: `Unknown productivity rate code(s): ${unknownRateCodes(map).join(", ")}`,
+  }));
 
 export const createProjectSchema = z.object({
   name: z.string().min(2),
@@ -49,14 +58,18 @@ export const createProjectSchema = z.object({
   numberOfFloors: z.number().int().positive(),
   numberOfUnits: z.number().int().nonnegative().optional().nullable(),
   numberOfBasements: z.number().int().nonnegative().default(0),
+  numberOfBuildings: z.number().int().positive().default(1),
+  perLocation: z.boolean().optional(),
+  moduleCount: z.number().int().positive().optional().nullable(),
   startDate: z.string(),
   targetEndDate: z.string().optional().nullable(),
   workingDaysPerWeek: z.number().int().min(1).max(7).default(5),
   workingHoursPerDay: z.number().int().min(1).max(24).default(8),
   currency: z.string().default("USD"),
   crewSize: z.number().int().positive().default(20),
+  crewsPerTrade: z.number().int().positive().default(1),
   permitWeeks: z.number().int().positive().optional().nullable(),
-  productivityRates: productivityRatesSchema.optional(),
+  productivityOverrides: productivityOverridesSchema.optional(),
 });
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
@@ -77,6 +90,14 @@ export const updateProjectSchema = z.object({
   numberOfFloors: z.number().int().positive().optional(),
   numberOfUnits: z.number().int().nonnegative().optional().nullable(),
   numberOfBasements: z.number().int().nonnegative().optional(),
+  numberOfBuildings: z.number().int().positive().optional(),
+  perLocation: z.boolean().optional(),
+  moduleCount: z.number().int().positive().optional().nullable(),
+  // Resourcing, persisted so a regenerated schedule comes back the same.
+  crewSize: z.number().int().positive().optional(),
+  crewsPerTrade: z.number().int().positive().optional(),
+  permitWeeks: z.number().int().positive().optional().nullable(),
+  productivityOverrides: productivityOverridesSchema.optional(),
   startDate: z.string().optional(),
   targetEndDate: z.string().optional().nullable(),
   workingDaysPerWeek: z.number().int().min(1).max(7).optional(),

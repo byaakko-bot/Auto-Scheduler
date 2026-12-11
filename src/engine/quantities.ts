@@ -6,6 +6,8 @@
 // constant — `QuantityTakeoff.assumptions` is surfaced to the user so an
 // estimator can see and override what drove a number.
 
+import { BASEMENT_DEPTH_M, DEFAULT_MODULES_PER_UNIT } from "./assumptions";
+
 export type QuantityUnit = "m2" | "m3" | "ton" | "ea" | "m";
 
 export interface GeometryInputs {
@@ -22,6 +24,8 @@ export interface GeometryInputs {
   aspectRatio?: number;
   /** Excavation depth per basement level. */
   basementDepthM?: number;
+  /** Volumetric modules, stated on the project. Modular network only. */
+  moduleCount?: number;
 }
 
 /**
@@ -158,7 +162,7 @@ export function takeoff(inputs: GeometryInputs): QuantityTakeoff {
   const profile = profileFor(inputs.buildingType);
   const floorHeight = inputs.floorHeightM ?? profile.floorHeightM;
   const aspect = inputs.aspectRatio ?? profile.aspectRatio;
-  const basementDepth = inputs.basementDepthM ?? DEFAULTS.basementDepthM;
+  const basementDepth = inputs.basementDepthM ?? BASEMENT_DEPTH_M;
 
   const buildings = Math.max(inputs.numberOfBuildings, 1);
   const floors = Math.max(inputs.numberOfFloors, 1);
@@ -175,6 +179,29 @@ export function takeoff(inputs: GeometryInputs): QuantityTakeoff {
   const glazedArea = externalWallArea * profile.glazingRatio;
   const solidWallArea = externalWallArea - glazedArea;
 
+  // Retaining wall face area, per level, across every building. Also the wall
+  // component of basement tanking.
+  const basementWallArea =
+    perimeter * basementDepth * inputs.numberOfBasements * buildings;
+
+  // ── Method-specific quantities ──────────────────────────────────────
+  //
+  // Load-bearing AAC: the external walls are the structure, so wall panels
+  // carry both. Internal load-bearing walls are taken as a share of the
+  // partition area rather than measured separately.
+  const wallPanelArea = solidWallArea + gfa * profile.partitionM2PerSqm * 0.3;
+  const floorPanelArea = gfa + totalFootprint * 0.15; // floors plus roof deck
+
+  // Architectural precast: the frame IS the envelope, so frame area is the
+  // external wall area plus the floor plates it carries. Measured once, as
+  // its own quantity, so nothing counts the same panel twice.
+  const frameArea = solidWallArea + gfa;
+  const toppingArea = gfa;
+
+  // Sealing runs around every panel or module joint: the building perimeter
+  // at each floor, plus the vertical joints between bays.
+  const jointLength = perimeter * floors * buildings * 2;
+
   const excavationVol =
     totalFootprint *
     (inputs.numberOfBasements > 0
@@ -184,6 +211,13 @@ export function takeoff(inputs: GeometryInputs): QuantityTakeoff {
   const foundationConcrete = totalFootprint * profile.foundationM3PerSqm;
   const superstructureConcrete = gfa * profile.concreteM3PerSqm;
   const totalConcrete = foundationConcrete + superstructureConcrete;
+
+  // Modules are stated, not derived: a one-bedroom flat is often one module
+  // and a three-bedroom house three or four, so floor area alone cannot say.
+  const modules = inputs.moduleCount ?? Math.max(inputs.numberOfUnits ?? 1, 1) * DEFAULT_MODULES_PER_UNIT;
+  const moduleDerivation = inputs.moduleCount
+    ? `${inputs.moduleCount} module(s) stated on the project`
+    : `${Math.max(inputs.numberOfUnits ?? 1, 1)} unit(s) × ${DEFAULT_MODULES_PER_UNIT} module per unit (not stated)`;
 
   const partitionArea = gfa * profile.partitionM2PerSqm;
   // Plaster covers both faces of partitions, the inner face of external walls
@@ -202,11 +236,23 @@ export function takeoff(inputs: GeometryInputs): QuantityTakeoff {
     { code: "FORMWORK", quantity: superstructureConcrete * DEFAULTS.formworkM2PerM3, unit: "m2", derivation: `${Math.round(superstructureConcrete)} m³ × ${DEFAULTS.formworkM2PerM3} m²/m³` },
     // With no basement this is a damp-proof membrane under the slab, not full
     // tanking of retaining walls.
+    // Omitted entirely with no basement: there is no wall to measure, and an
+    // item of zero would hand any activity bound to it a one-day duration.
+    ...(inputs.numberOfBasements > 0
+      ? [
+          {
+            code: "BASEMENT_WALLS",
+            quantity: basementWallArea,
+            unit: "m2" as QuantityUnit,
+            derivation: `${Math.round(perimeter)} m perimeter × ${basementDepth} m × ${inputs.numberOfBasements} level(s) × ${buildings} building(s)`,
+          },
+        ]
+      : []),
     {
       code: "WATERPROOFING",
       quantity:
         inputs.numberOfBasements > 0
-          ? totalFootprint + perimeter * basementDepth * inputs.numberOfBasements * buildings
+          ? totalFootprint + basementWallArea
           : totalFootprint * 1.05,
       unit: "m2",
       derivation:
@@ -229,6 +275,17 @@ export function takeoff(inputs: GeometryInputs): QuantityTakeoff {
     { code: "PAINTING", quantity: Math.max(plasterArea, 1), unit: "m2", derivation: profile.plasterApplies ? "plastered area" : "lined/fitted-out area only" },
     { code: "JOINERY", quantity: Math.max(gfa * profile.joineryRatio, 1), unit: "m2", derivation: `${Math.round(gfa)} m² GFA × ${profile.joineryRatio} fit-out fraction` },
     { code: "EXTERNAL_WORKS", quantity: totalFootprint * 0.6, unit: "m2", derivation: `${Math.round(totalFootprint)} m² footprint × 0.6` },
+
+    // Method-specific. Present for every project: an activity only reaches
+    // them if its template binds to them, and an unused item costs nothing.
+    { code: "PARTITION_PLASTER", quantity: Math.max(partitionArea * 2, 1), unit: "m2", derivation: "both faces of internal partitions" },
+    { code: "SOFFIT_SKIM", quantity: Math.max(solidWallArea + gfa * profile.ceilingRatio, 1), unit: "m2", derivation: "inner face of precast walls + precast soffits" },
+    { code: "WALL_PANELS", quantity: Math.max(wallPanelArea, 1), unit: "m2", derivation: `${Math.round(solidWallArea)} m² external + 30% of internal partitions as load-bearing` },
+    { code: "FLOOR_PANELS", quantity: Math.max(floorPanelArea, 1), unit: "m2", derivation: `${Math.round(gfa)} m² floors + ${Math.round(totalFootprint * 0.15)} m² roof deck` },
+    { code: "FRAME_AREA", quantity: Math.max(frameArea, 1), unit: "m2", derivation: `${Math.round(solidWallArea)} m² wall panels + ${Math.round(gfa)} m² floor plates` },
+    { code: "TOPPING_AREA", quantity: Math.max(toppingArea, 1), unit: "m2", derivation: `${Math.round(gfa)} m² of floor plate topped in situ` },
+    { code: "JOINT_LENGTH", quantity: Math.max(jointLength, 1), unit: "m", derivation: `${Math.round(perimeter)} m perimeter × ${floors} floors × ${buildings} building(s) × 2 (horizontal and vertical joints)` },
+    { code: "MODULE_COUNT", quantity: Math.max(modules, 1), unit: "ea", derivation: moduleDerivation },
 
     { code: "AAC_PANEL", quantity: solidWallArea, unit: "m2", derivation: "external solid wall area" },
     { code: "AAC_BLOCK", quantity: solidWallArea, unit: "m2", derivation: "external solid wall area" },

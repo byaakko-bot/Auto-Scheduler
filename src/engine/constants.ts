@@ -1,3 +1,8 @@
+import {
+  AAC_RING_BEAM_CYCLE_DAYS_PER_FLOOR,
+  BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL,
+  PRECAST_TOPPING_CYCLE_DAYS_PER_FLOOR,
+} from "./assumptions";
 import type { ConstructionMethod, ProductivityRates } from "./types";
 
 // Appendix B — phase colour coding (hex).
@@ -69,21 +74,100 @@ export const STRUCTURE_CYCLE_DAYS_PER_FLOOR: Record<ConstructionMethod, number> 
   MODULAR: 3,
 };
 
-/** Activities governed by a repeating cycle rather than by labour applied. */
-export const CYCLE_CONSTRAINED_ACTIVITIES = new Set(["ST1"]);
+/**
+ * Which activity carries the curing cycle, per network, and how long it is.
+ *
+ * Keyed on the template because the same code means different work in each:
+ * ST3 is an AAC ring beam, a precast structural topping, or inter-module
+ * connections that cure nothing at all. `daysPer` omitted means the
+ * superstructure method's own cycle.
+ */
+export interface CycleRule {
+  driver: "FLOORS" | "BASEMENTS";
+  daysPer?: number;
+}
+
+const BASEMENT_RULE: CycleRule = {
+  driver: "BASEMENTS",
+  daysPer: BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL,
+};
+
+export const CYCLE_RULES: Record<string, Record<string, CycleRule>> = {
+  // A concrete frame cures floor by floor.
+  RC_RESIDENTIAL: { ST1: { driver: "FLOORS" }, F2: BASEMENT_RULE },
+  INDUSTRIAL_STEEL: { ST1: { driver: "FLOORS" } },
+  // Panels go up dry; only the ring beam tying each floor cures.
+  AAC_PANELS: {
+    ST3: { driver: "FLOORS", daysPer: AAC_RING_BEAM_CYCLE_DAYS_PER_FLOOR },
+    F2: BASEMENT_RULE,
+  },
+  // Elements arrive cured; the in-situ topping does not.
+  PRECAST_CONCRETE: {
+    ST3: { driver: "FLOORS", daysPer: PRECAST_TOPPING_CYCLE_DAYS_PER_FLOOR },
+    F2: BASEMENT_RULE,
+  },
+  // Modular removes the wet trades from the modules, not from the cores that
+  // hold them together — those are cast in place at the full RC cycle.
+  MODULAR: {
+    CORE1: {
+      driver: "FLOORS",
+      daysPer: STRUCTURE_CYCLE_DAYS_PER_FLOOR.REINFORCED_CONCRETE,
+    },
+    F2: BASEMENT_RULE,
+  },
+};
+
+/** Geometry a cycle depends on. Every field is required: see below. */
+export interface CycleGeometry {
+  numberOfFloors: number;
+  numberOfBasements: number;
+  numberOfBuildings: number;
+  /** Crews available to the trade: how many buildings can run at once. */
+  crews: number;
+}
 
 /**
  * Irreducible duration for a cycle-governed activity, in working days.
+ *
  * Shared by the duration calculator and the recovery planner so recovery can
  * never promise a saving the generator would refuse to deliver.
+ *
+ * `numberOfBasements` is not optional. Defaulting it would silently return a
+ * floor of zero for basement walls, and a zero floor is exactly how recovery
+ * comes to offer compression that curing makes impossible.
  */
 export function cycleFloorDays(
   activityCode: string,
   method: ConstructionMethod,
-  numberOfFloors: number
+  geometry: CycleGeometry,
+  templateName = "RC_RESIDENTIAL"
 ): number {
-  if (!CYCLE_CONSTRAINED_ACTIVITIES.has(activityCode)) return 0;
-  return Math.max(numberOfFloors, 1) * (STRUCTURE_CYCLE_DAYS_PER_FLOOR[method] ?? 0);
+  const rule = CYCLE_RULES[templateName]?.[activityCode];
+  if (!rule) return 0;
+
+  // A basement is cast in reinforced concrete whatever the frame above it is,
+  // so it does not inherit the superstructure method's cycle.
+  const daysPer = rule.daysPer ?? STRUCTURE_CYCLE_DAYS_PER_FLOOR[method] ?? 0;
+  const levels =
+    rule.driver === "BASEMENTS"
+      ? Math.max(geometry.numberOfBasements, 0)
+      : Math.max(geometry.numberOfFloors, 1);
+
+  return levels * daysPer * cycleSequences(geometry);
+}
+
+/**
+ * How many times the cycle has to be repeated end to end.
+ *
+ * A gang pours one building at a time, so twelve houses with one gang is
+ * twelve cycles in sequence, not one. Crews run buildings in parallel, but
+ * only as many as there are buildings to put them in — a thirteenth crew on
+ * twelve houses is a crew standing idle, not a shorter programme.
+ */
+export function cycleSequences(geometry: CycleGeometry): number {
+  const buildings = Math.max(geometry.numberOfBuildings, 1);
+  const inParallel = Math.min(buildings, Math.max(geometry.crews, 1));
+  return Math.ceil(buildings / inParallel);
 }
 
 export const DEFAULT_PRODUCTIVITY: ProductivityRates = {

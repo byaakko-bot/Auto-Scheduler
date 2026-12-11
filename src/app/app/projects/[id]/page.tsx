@@ -154,6 +154,18 @@ export default async function ProjectOverviewPage({
   );
   const contractFinish = project.targetEndDate ?? null;
 
+  // How much of this programme is weather. Worth stating next to the finish
+  // date, because the working-day count does not show it: a job that waits
+  // out a winter before it starts reports fewer working days than one that
+  // runs into the same winter later, and still hands over after it.
+  const weatherLostDays = tasks.reduce(
+    (sum, t) => sum + (t.weatherDelayDays ?? 0),
+    0
+  );
+  const weatherAffected = tasks.filter(
+    (t) => (t.weatherDelayDays ?? 0) > 0
+  ).length;
+
   // Reported in WORKING days, matching the engine and the API. A calendar-day
   // figure disagrees with every other number in the product on any project
   // that does not work a 7-day week.
@@ -214,6 +226,19 @@ export default async function ProjectOverviewPage({
               {project.workingDaysPerWeek}-day working week
             </p>
           </div>
+          {weatherLostDays > 0 && (
+            <div className="col-span-full border-t border-slate-100 pt-3">
+              <p className="text-xs text-amber-700">
+                {weatherLostDays.toLocaleString()} working day
+                {weatherLostDays === 1 ? "" : "s"} inside{" "}
+                {weatherAffected} activit{weatherAffected === 1 ? "y" : "ies"}{" "}
+                cannot be worked in {project.city}&apos;s climate. Weather-sensitive
+                work also waits for a month its trade can work in, which moves
+                the finish date without changing the working-day count — so
+                compare finish dates, not durations.
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
 

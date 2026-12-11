@@ -1,0 +1,54 @@
+name: CI
+
+# The first pull request on this repository had exactly one check on it, and
+# that check was Vercel deciding whether it could post a comment. Nothing was
+# running the test suite, the typechecker or the build, so a branch that broke
+# the scheduling engine would have looked exactly as green as one that did not.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A second push to the same branch makes the first run's answer worthless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # The version the project declares, not whatever the runner ships.
+          node-version-file: .nvmrc
+          cache: npm
+
+      # `npm ci` runs the postinstall hook, which is `prisma generate` - the
+      # client has to exist before the typechecker can see its model types.
+      # It reads the schema file and does not connect to a database.
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # The engine tests are pure: no database, no network, and the AI
+      # provider is stubbed, so a CI run costs nothing in tokens.
+      - name: Test
+        run: npm run test
+
+      # No secrets are provided on purpose. The build does not need a database
+      # or a Supabase key, and proving that here is worth something: the day it
+      # starts needing one, this step fails on a pull request rather than in a
+      # deployment.
+      - name: Build
+        run: npm run build

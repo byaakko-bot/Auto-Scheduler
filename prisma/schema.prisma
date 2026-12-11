@@ -204,6 +204,17 @@ model Project {
   numberOfFloors     Int
   numberOfUnits      Int?
   numberOfBasements  Int                @default(0)
+  // Separate blocks on one site. Drives facade quantity and, because a gang
+  // pours one building at a time, how many times a structural cycle repeats.
+  numberOfBuildings  Int                @default(1)
+  // Schedule each building (or floor) as its own set of activities, so trades
+  // work different locations at once and a gang moves between them. Off by
+  // default: it changes the shape of the schedule, not just its numbers.
+  perLocation        Boolean            @default(false)
+  // Volumetric modules. Stated rather than derived: a one-bedroom flat is
+  // often one module and a three-bedroom house three or four, so floor area
+  // alone cannot say. Modular projects only.
+  moduleCount        Int?
   startDate          DateTime
   targetEndDate      DateTime
   actualEndDate      DateTime?
@@ -217,6 +228,23 @@ model Project {
   // §9 — configurable float bands, in working days.
   nearCriticalThresholdDays Int @default(5)
   watchThresholdDays        Int @default(10)
+
+  // Resourcing and rate overrides, persisted so a regenerated schedule comes
+  // back the same. These were request-body only, which is why regenerating a
+  // project silently reverted it to one crew on library defaults.
+  //
+  // crewSize and crewsPerTrade are deliberately separate: crewSize is the
+  // headcount that DEFINES a gang (the library's rates are gang outputs, so
+  // changing it does not change output on its own), crewsPerTrade is how many
+  // such gangs are on site and is the lever that divides the work.
+  crewSize         Int  @default(20)
+  crewsPerTrade    Int  @default(1)
+  permitWeeks      Int?
+
+  // Shape-agnostic on purpose: the rate vocabulary is still open, and a JSON
+  // column takes either the generic fields or per-activity rate codes without
+  // a second migration against live data.
+  productivityOverrides Json?
 
   // Work already finished before the programme starts. Many projects are
   // designed and consented before a contractor is appointed, and carrying
@@ -266,6 +294,12 @@ model PublicHoliday {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   date      DateTime
   name      String
+  // How this date got here: GENERATED from the country calendar, or ENTERED
+  // by a planner. Without it the UI cannot say which dates it supplied
+  // itself, and a user could not tell a mistake of ours from their own entry.
+  source    String   @default("ENTERED")
+
+  @@unique([projectId, date])
 }
 
 // ─── BUILDINGS ────────────────────────────────────────────────────
@@ -320,6 +354,16 @@ model Task {
   actualStartDate  DateTime?
   actualEndDate    DateTime?
   durationDays     Int
+  // Working days the activity spans but cannot work, because the season
+  // shuts its trade out. Kept apart from durationDays: the work content does
+  // not change when winter interrupts it, and the recovery route sizes a
+  // crew from quantity over duration.
+  weatherDelayDays Int?
+  // Which building or floor this activity belongs to, when the project is
+  // scheduled location by location. Null on a project-level activity and on
+  // every schedule generated before Phase 2.
+  locationId       String?
+  locationLabel    String?
   progressPct      Float       @default(0)
   status           TaskStatus  @default(NOT_STARTED)
   isCritical       Boolean     @default(false)
@@ -329,6 +373,13 @@ model Task {
   productivityRate Float?
   quantityUnit     String?
   quantity         Float?
+  // How the duration was arrived at, in words. The engine has always produced
+  // this and nothing stored it, so the reasoning was lost the moment a
+  // schedule was saved - and an export of dates with no reasoning is
+  // something a planner has to take on trust.
+  durationBasis      String?
+  quantityDerivation String?
+  productivityCode   String?
   notes            String?
   sortOrder        Int
   createdAt        DateTime    @default(now())

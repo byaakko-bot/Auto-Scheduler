@@ -165,6 +165,55 @@ export function resourceHistogram(
   return buckets;
 }
 
+/**
+ * Crew assignments implied by a generated schedule.
+ *
+ * The resource is the activity code a task was expanded from, so every
+ * location's copy of "Internal Partitions" draws on the same gang while
+ * partitions and plastering do not compete. Project-level activities are left
+ * out: there is one of each, so they cannot clash with themselves.
+ *
+ * This is what connects the conflict detector to the schedule. It was written
+ * and tested but never called, so a crew could be in twelve places at once
+ * and nothing said a word.
+ */
+export function assignmentsFromSchedule(
+  tasks: {
+    code: string;
+    name: string;
+    baseCode?: string;
+    isMilestone?: boolean;
+    earlyStartOffset: number;
+    earlyFinishOffset: number;
+  }[]
+): ResourceAssignment[] {
+  return tasks
+    .filter((t) => t.baseCode !== undefined && !t.isMilestone)
+    .map((t) => ({
+      taskCode: t.code,
+      taskName: t.name,
+      resourceId: t.baseCode!,
+      resourceName: t.baseCode!,
+      crews: 1,
+      es: t.earlyStartOffset,
+      ef: t.earlyFinishOffset,
+    }));
+}
+
+/** One capacity per trade, from the project's crews-per-trade setting. */
+export function capacitiesFor(
+  assignments: ResourceAssignment[],
+  crewsPerTrade: number
+): ResourceCapacity[] {
+  const seen = new Map<string, string>();
+  for (const a of assignments) seen.set(a.resourceId, a.resourceName);
+  return [...seen].map(([resourceId, resourceName]) => ({
+    resourceId,
+    resourceName,
+    capacity: Math.max(crewsPerTrade, 1),
+  }));
+}
+
 export interface ResolutionOption {
   kind: "DELAY_TASK" | "ADD_CAPACITY" | "REASSIGN" | "SPLIT";
   description: string;

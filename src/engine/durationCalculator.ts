@@ -1,10 +1,23 @@
 import { bindingFor } from "./activityRates";
 import {
+  BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL,
+  CALENDAR_DAY_PERIODS,
+  CALENDAR_PERIOD_LABELS,
+  DEFAULT_PERMIT_WEEKS,
+  calendarDaysToWorkingDays,
+  calendarWeeksToWorkingDays,
+  workingDaysInWeek,
+} from "./assumptions";
+import {
+  CYCLE_RULES,
   METHOD_MODIFIERS,
   STRUCTURE_CYCLE_DAYS_PER_FLOOR,
   cycleFloorDays,
+  cycleSequences,
+  type CycleGeometry,
 } from "./constants";
 import { buildRateLookup, durationFor } from "./productivity";
+import type { TemplateName } from "./templateSelector";
 import { takeoff } from "./quantities";
 import type {
   DurationFormula,
@@ -55,20 +68,27 @@ function computeDuration(
     case "INTERIOR_DESIGN":
       return Math.round(totalAreaSqm / 500) + 20;
 
+    // An authority's review clock runs on calendar time: it does not stop
+    // because the site is closed at the weekend. Multiplying weeks by seven
+    // and handing that to the solver as a working-day count turned a six-week
+    // consent into eight and a half calendar weeks on a five-day week.
     case "PERMIT_APPROVAL":
-      return inputs.permitWeeks ? inputs.permitWeeks * 7 : 42;
+      return calendarWeeksToWorkingDays(
+        inputs.permitWeeks ?? DEFAULT_PERMIT_WEEKS,
+        workingDaysInWeek(inputs)
+      );
 
+    // Same reasoning as the planning consent above: a review clock and a
+    // supplier's order book both run on calendar days, so the stated period is
+    // converted through the working week rather than taken as site days.
     case "BUILDING_PERMIT":
-      return 21;
-
     case "PROCUREMENT_STRUCTURE":
-      return 28;
-
     case "PROCUREMENT_MEP":
-      return 45;
-
     case "PROCUREMENT_WINDOWS":
-      return 56;
+      return calendarDaysToWorkingDays(
+        CALENDAR_DAY_PERIODS[formula],
+        workingDaysInWeek(inputs)
+      );
 
     case "SITE_SETUP":
       return 7;
@@ -84,8 +104,14 @@ function computeDuration(
       return Math.ceil(foundationConcreteM3 / pr.foundationM3PerDay);
     }
 
+    // Only reached if the RC walling rate is missing from the library, in
+    // which case the activity is flagged "productivity not configured". Still
+    // scaled by level, so the fallback is at least not flat.
     case "BASEMENT_WALLS":
-      return Math.max(14, Math.round(21 * structureFactor));
+      return (
+        Math.max(14, Math.round(21 * structureFactor)) *
+        Math.max(inputs.numberOfBasements, 1)
+      );
 
     case "WATERPROOFING":
       return 10;
@@ -188,6 +214,10 @@ function computeQuantity(
   switch (template.durationFormula) {
     case "EARTHWORKS":
       return Math.round(totalAreaSqm * 1.5 * Math.max(inputs.numberOfBasements, 1));
+    case "BASEMENT_WALLS":
+      return Math.round(
+        perimeter(totalAreaSqm, numberOfFloors) * 3.5 * inputs.numberOfBasements
+      );
     case "FOUNDATIONS":
       return Math.round(totalAreaSqm * 0.35);
     case "EXTERNAL_WALLS":
@@ -227,15 +257,120 @@ function titleCasePhase(phase: string): string {
   return phase.charAt(0) + phase.slice(1).toLowerCase().replace(/_/g, " ");
 }
 
+/** Which activity network the durations are being resolved for. */
+export interface DurationContext {
+  templateName: TemplateName;
+}
+
+/**
+ * Explains a duration that a curing cycle governs rather than labour.
+ *
+ * The two cycles are not the same thing and must not claim to be: the frame
+ * goes up floor by floor on the superstructure method's cycle, the basement
+ * goes down level by level on a reinforced-concrete lift cycle regardless of
+ * what the frame above is made of.
+ */
+/**
+ * Names the cycle that governs a duration, in the terms of the network it
+ * belongs to.
+ *
+ * The cycles are not interchangeable and must not claim to be: a concrete
+ * frame cures floor by floor, an AAC wall is dry and only its ring beam
+ * cures, a precast element arrives cured and only its topping does not, and a
+ * modular core keeps the full reinforced-concrete cycle whatever the modules
+ * above it are made of.
+ */
+const CYCLE_WORDING: Record<string, { what: string; why: string }> = {
+  BASEMENT: {
+    what: "reinforced-concrete lift cycle",
+    why: "each lift must cure before the formwork is struck and the next is set",
+  },
+  RING_BEAM: {
+    what: "in-situ ring beam cycle",
+    why: "panels erect dry, but the ring beam tying each floor must cure before the floor above is loaded",
+  },
+  TOPPING: {
+    what: "structural topping cycle",
+    why: "the elements arrive cured, but the in-situ topping that makes them act as a structure does not",
+  },
+  CORE: {
+    what: "in-situ core cycle",
+    why: "the cores are cast in place, and modular construction does not remove their curing time",
+  },
+  FRAME: {
+    what: "structural cycle",
+    why: "each floor must cure before the next can start",
+  },
+};
+
+function cycleWordingFor(
+  activityCode: string,
+  templateName: TemplateName
+): { what: string; why: string } {
+  if (activityCode === "F2") return CYCLE_WORDING.BASEMENT;
+  if (activityCode === "CORE1") return CYCLE_WORDING.CORE;
+  if (activityCode === "ST3") {
+    return templateName === "AAC_PANELS"
+      ? CYCLE_WORDING.RING_BEAM
+      : CYCLE_WORDING.TOPPING;
+  }
+  return CYCLE_WORDING.FRAME;
+}
+
+function cycleBasis(
+  activityCode: string,
+  inputs: ProjectInputs,
+  cycleFloor: number,
+  rateDrivenDays: number,
+  templateName: TemplateName
+): string {
+  const geometry = cycleGeometryOf(inputs);
+  const sequences = cycleSequences(geometry);
+  const buildings = Math.max(geometry.numberOfBuildings, 1);
+  const rule = CYCLE_RULES[templateName]?.[activityCode];
+
+  const levels =
+    rule?.driver === "BASEMENTS" ? inputs.numberOfBasements : inputs.numberOfFloors;
+  const unit = rule?.driver === "BASEMENTS" ? "basement level" : "floor";
+  const daysPer =
+    rule?.daysPer ?? STRUCTURE_CYCLE_DAYS_PER_FLOOR[inputs.constructionMethod] ?? 0;
+  const { what, why } = cycleWordingFor(activityCode, templateName);
+
+  // Only worth saying when there is more than one building: "x 1 building in
+  // sequence" is noise on a single block.
+  const inSequence =
+    buildings > 1
+      ? ` x ${sequences} of ${buildings} building(s) in sequence ` +
+        `(${Math.min(buildings, geometry.crews)} at a time on ${geometry.crews} crew(s))`
+      : "";
+
+  return (
+    `${levels} ${unit}(s) x ${daysPer} day ${what}${inSequence} = ` +
+    `${cycleFloor} working days. Cycle-governed: the rate alone would give ` +
+    `${rateDrivenDays} days, but ${why}, and crews cannot compress curing.`
+  );
+}
+
 function cycleConstrainedDays(
   activityCode: string,
-  inputs: ProjectInputs
+  inputs: ProjectInputs,
+  templateName: TemplateName
 ): number {
   return cycleFloorDays(
     activityCode,
     inputs.constructionMethod,
-    inputs.numberOfFloors
+    cycleGeometryOf(inputs),
+    templateName
   );
+}
+
+function cycleGeometryOf(inputs: ProjectInputs): CycleGeometry {
+  return {
+    numberOfFloors: inputs.numberOfFloors,
+    numberOfBasements: inputs.numberOfBasements,
+    numberOfBuildings: inputs.numberOfBuildings ?? 1,
+    crews: Math.max(inputs.crews ?? 1, 1),
+  };
 }
 
 /**
@@ -248,7 +383,8 @@ function cycleConstrainedDays(
  */
 export function calculateTaskDurations(
   template: TaskTemplate[],
-  inputs: ProjectInputs
+  inputs: ProjectInputs,
+  context: DurationContext
 ): TaskWithDuration[] {
   const quantities = takeoff({
     grossFloorAreaSqm: inputs.totalAreaSqm,
@@ -257,6 +393,7 @@ export function calculateTaskDurations(
     numberOfUnits: inputs.numberOfUnits,
     numberOfBasements: inputs.numberOfBasements,
     buildingType: inputs.buildingType,
+    moduleCount: inputs.moduleCount,
   });
   const lookup = buildRateLookup(inputs.productivityOverrides);
   const crews = Math.max(inputs.crews ?? 1, 1);
@@ -277,10 +414,21 @@ export function calculateTaskDurations(
       };
     }
 
+    // Rates, cycles and seasonal rules are keyed on the template's own code.
+    // A per-location copy is called F1-B07, so every one of those lookups
+    // has to go through the code it was expanded from - otherwise each house
+    // silently falls back to a parametric guess and the whole rate library
+    // stops applying the moment a job is scheduled house by house.
+    const lookupCode = task.baseCode ?? task.code;
+
     const binding = bindingFor(
-      task.code,
+      lookupCode,
       inputs.constructionMethod,
-      inputs.buildingType
+      inputs.buildingType,
+      {
+        numberOfBasements: inputs.numberOfBasements,
+        templateName: context.templateName,
+      }
     );
     if (binding) {
       const rate = lookup(binding.rateCode);
@@ -294,7 +442,7 @@ export function calculateTaskDurations(
         // before the next is started, so no crew count takes it below
         // floors x cycle time. Without this a five-storey frame is "built"
         // in a week because the pour rate says so.
-        const cycleFloor = cycleConstrainedDays(task.code, inputs);
+        const cycleFloor = cycleConstrainedDays(lookupCode, inputs, context.templateName);
         const durationDays = Math.max(
           result.durationDays,
           cycleFloor,
@@ -308,11 +456,7 @@ export function calculateTaskDurations(
           quantity: Math.round(item.quantity),
           quantityUnit: item.unit,
           durationBasis: cycleGoverned
-            ? `${inputs.numberOfFloors} floor(s) x ` +
-              `${STRUCTURE_CYCLE_DAYS_PER_FLOOR[inputs.constructionMethod]} day structural ` +
-              `cycle = ${cycleFloor} working days. Cycle-governed: the pour rate alone ` +
-              `would give ${result.durationDays} days, but each floor must cure before ` +
-              `the next can start, and crews cannot compress curing.`
+            ? cycleBasis(lookupCode, inputs, cycleFloor, result.durationDays, context.templateName)
             : result.explanation,
           quantityDerivation: item.derivation,
           productivityCode: rate.code,
@@ -331,12 +475,70 @@ export function calculateTaskDurations(
       };
     }
 
+    // A curing cycle is a physical constraint, not a consequence of having a
+    // rate. It has to apply here too, or an activity governed by curing and
+    // not by a quantity — in-situ cores on a modular job — silently falls
+    // back to a parametric guess and loses the cure entirely.
     const raw = computeDuration(task.durationFormula, inputs, task);
+    const cycleFloor = cycleConstrainedDays(lookupCode, inputs, context.templateName);
+    const durationDays = Math.max(raw, cycleFloor, task.minDays ?? 1);
     return {
       ...task,
-      durationDays: Math.max(raw, task.minDays ?? 1),
+      durationDays,
       quantity: computeQuantity(task, inputs),
-      durationBasis: "Lead-time / approval driven; not quantity based",
+      durationBasis:
+        cycleFloor > raw
+          ? cycleBasis(lookupCode, inputs, cycleFloor, raw, context.templateName)
+          : basisFor(task, inputs, durationDays),
     };
   });
+}
+
+/**
+ * Explanation for a duration that no quantity drives.
+ *
+ * A date a planner cannot account for is a date they will not defend, so an
+ * activity measured in calendar time says so, and says what it became in
+ * working days.
+ */
+function basisFor(
+  task: TaskTemplate,
+  inputs: ProjectInputs,
+  durationDays: number
+): string {
+  // Say so when a whole-scheme allowance was divided between locations,
+  // rather than reporting a number smaller than the template holds and
+  // leaving the reader to wonder where it came from.
+  if (task.apportioned) {
+    return (
+      `${task.apportioned.whole}-day allowance for the whole scheme, ` +
+      `divided between ${task.apportioned.locations} locations ` +
+      `= ${durationDays} working day(s) here`
+    );
+  }
+  if (task.durationFormula === "PERMIT_APPROVAL") {
+    const weeks = inputs.permitWeeks ?? DEFAULT_PERMIT_WEEKS;
+    const perWeek = workingDaysInWeek(inputs);
+    const defaulted =
+      inputs.permitWeeks === undefined
+        ? ` (project states no consent period; ${DEFAULT_PERMIT_WEEKS} weeks assumed)`
+        : "";
+    return (
+      `${weeks} calendar weeks of statutory review = ${durationDays} working ` +
+      `days on a ${perWeek}-day week. The authority's clock runs on calendar ` +
+      `time, so adding crews cannot shorten it.${defaulted}`
+    );
+  }
+
+  const calendarDays = CALENDAR_DAY_PERIODS[task.durationFormula];
+  if (calendarDays !== undefined) {
+    const label = CALENDAR_PERIOD_LABELS[task.durationFormula] ?? "lead time";
+    return (
+      `${calendarDays} calendar days of ${label} = ${durationDays} working ` +
+      `days on a ${workingDaysInWeek(inputs)}-day week. Measured in calendar ` +
+      `time, so neither crews nor a longer working week shorten the wait.`
+    );
+  }
+
+  return "Lead-time / approval driven; not quantity based";
 }

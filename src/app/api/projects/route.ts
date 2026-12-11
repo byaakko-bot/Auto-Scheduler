@@ -1,7 +1,6 @@
 import { db } from "@/lib/prisma";
 import { fail, getOrCreateDefaultCompany, handleError, ok } from "@/lib/api";
 import { createProjectSchema } from "@/lib/validation";
-import { DEFAULT_PRODUCTIVITY } from "@/engine/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -52,17 +51,25 @@ export async function POST(req: Request) {
         numberOfFloors: input.numberOfFloors,
         numberOfUnits: input.numberOfUnits ?? null,
         numberOfBasements: input.numberOfBasements ?? 0,
+        numberOfBuildings: input.numberOfBuildings ?? 1,
+        perLocation: input.perLocation ?? false,
+        moduleCount: input.moduleCount ?? null,
         startDate,
         targetEndDate,
         workingDaysPerWeek: input.workingDaysPerWeek,
         workingHoursPerDay: input.workingHoursPerDay,
         currency: input.currency,
         status: "PLANNING",
+        // Resourcing, on the project itself. These were accepted by the
+        // validator and then dropped, which is why a regenerated schedule
+        // reverted to one crew on library defaults.
+        crewSize: input.crewSize,
+        crewsPerTrade: input.crewsPerTrade,
+        permitWeeks: input.permitWeeks ?? null,
+        productivityOverrides: input.productivityOverrides ?? undefined,
       },
     });
 
-    // Persist crew size + productivity on a lightweight resource record so the
-    // schedule generator can read them back later if needed.
     await db.resource.create({
       data: {
         projectId: project.id,
@@ -74,17 +81,10 @@ export async function POST(req: Request) {
       },
     });
 
-    return ok(
-      {
-        ...project,
-        _generationInputs: {
-          crewSize: input.crewSize,
-          permitWeeks: input.permitWeeks ?? null,
-          productivityRates: input.productivityRates ?? DEFAULT_PRODUCTIVITY,
-        },
-      },
-      201
-    );
+    // No echo of the generation inputs: the project row carries crewSize,
+    // crewsPerTrade, permitWeeks and productivityOverrides now, and a second
+    // copy in the response was one more place for them to disagree.
+    return ok(project, 201);
   } catch (err) {
     return handleError(err);
   }

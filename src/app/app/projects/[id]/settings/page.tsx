@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import CrewOptions from "@/components/app/CrewOptions";
+import HolidaysEditor from "@/components/app/HolidaysEditor";
 import { db } from "@/lib/prisma";
 import { ProjectSettingsForm } from "@/components/app/ProjectSettingsForm";
 
@@ -32,6 +34,14 @@ export default async function ProjectSettingsPage({
           numberOfFloors: project.numberOfFloors,
           numberOfUnits: project.numberOfUnits ?? 0,
           numberOfBasements: project.numberOfBasements,
+          numberOfBuildings: project.numberOfBuildings,
+          perLocation: project.perLocation,
+          moduleCount: project.moduleCount ?? 0,
+          crewSize: project.crewSize,
+          crewsPerTrade: project.crewsPerTrade,
+          permitWeeks: project.permitWeeks ?? 0,
+          productivityOverrides:
+            (project.productivityOverrides as Record<string, number> | null) ?? {},
           startDate: project.startDate.toISOString().slice(0, 10),
           targetEndDate: project.targetEndDate
             ? project.targetEndDate.toISOString().slice(0, 10)
@@ -44,6 +54,26 @@ export default async function ProjectSettingsPage({
           procurementPlaced: project.procurementPlaced,
         }}
       />
+
+      <section className="mt-10">
+        <h2 className="text-lg font-semibold text-slate-900">
+          Crews and the finish date
+        </h2>
+        <p className="mb-4 mt-1 text-sm text-slate-600">
+          What each extra crew per trade is worth on this project.
+        </p>
+        <CrewOptions projectId={project.id} />
+      </section>
+
+      <section className="mt-10">
+        <h2 className="text-lg font-semibold text-slate-900">
+          Public holidays
+        </h2>
+        <p className="mb-4 mt-1 text-sm text-slate-600">
+          Non-working days for this project&apos;s calendar.
+        </p>
+        <HolidaysEditor projectId={project.id} />
+      </section>
     </div>
   );
 }

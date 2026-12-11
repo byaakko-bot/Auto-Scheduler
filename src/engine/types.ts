@@ -66,6 +66,17 @@ export interface TemplatePredecessor {
 }
 
 export interface TaskTemplate {
+  /** Set when the activity belongs to one location of a multi-location job. */
+  locationId?: string;
+  locationLabel?: string;
+  /** The template code this was expanded from, shared by every location's copy. */
+  baseCode?: string;
+  /**
+   * Set when a fixed duration written for the whole scheme was divided
+   * between locations, so the basis can say so instead of quietly reporting
+   * a smaller number than the template holds.
+   */
+  apportioned?: { whole: number; locations: number };
   code: string;
   name: string;
   phase: string;
@@ -97,6 +108,25 @@ export interface ProjectInputs {
   crewSize: number;
   /** Number of crews assigned to quantity-driven trades (§11/§15). */
   crews?: number;
+  /**
+   * Volumetric modules, for the modular network.
+   *
+   * Stated rather than derived: a one-bedroom flat is often one module and a
+   * three-bedroom house three or four, so floor area alone cannot say.
+   */
+  moduleCount?: number;
+  /**
+   * Schedule each building (or floor) as its own set of activities, so trades
+   * can work different locations at once and a gang moves between them.
+   * Absent means one set of activities for the whole project, as before.
+   */
+  perLocation?: boolean;
+  /**
+   * Seasonal working windows. Absent means weather is not modelled at all,
+   * which is what every project did before and what any location other than
+   * the one hard-coded climate still does.
+   */
+  climate?: import("./weather").Climate;
   /** Project-specific productivity rates overriding the default library. */
   productivityOverrides?: import("./productivity").ProductivityRate[];
   productivityRates: ProductivityRates;
@@ -124,6 +154,8 @@ export interface ProjectInputs {
 }
 
 export interface TaskWithDuration extends TaskTemplate {
+  /** Working days spanned but not worked, because the season shuts the trade out. */
+  weatherDelayDays?: number;
   durationDays: number;
   quantity?: number;
   /** How the duration was derived — shown to the user so a date is defensible. */
@@ -183,6 +215,18 @@ export interface CpmResult {
 }
 
 export interface GeneratedTask {
+  /** Set when the activity belongs to one location of a multi-location job. */
+  locationId?: string;
+  locationLabel?: string;
+  /** The template code this was expanded from; the trade's crew pool. */
+  baseCode?: string;
+  /**
+   * Working days the activity spans but cannot work, because its trade is
+   * shut out by the season. Separate from durationDays on purpose: the work
+   * content does not change when winter interrupts it, and anything sizing a
+   * crew from quantity over duration needs the work content, not the span.
+   */
+  weatherDelayDays?: number;
   code: string;
   name: string;
   phase: string;
@@ -218,6 +262,8 @@ export interface FeasibilityReport {
   isFeasible: boolean;
 }
 
+import type { ResourceConflict } from "./resources";
+
 export interface GeneratedSchedule {
   tasks: GeneratedTask[];
   projectDurationWorkingDays: number;
@@ -225,4 +271,30 @@ export interface GeneratedSchedule {
   criticalPathCodes: string[];
   criticalPaths: string[][];
   feasibility: FeasibilityReport;
+  /** How the work was divided, when it was scheduled location by location. */
+  locations?: { id: string; label: string }[];
+  /**
+   * Crews asked to be in two places at once. Should always be empty: the
+   * levelling is done with real dependencies, so a conflict here means the
+   * expansion and the capacity model disagree.
+   */
+  resourceConflicts?: ResourceConflict[];
+  /**
+   * What the climate cost this programme.
+   *
+   * Reported because projectDurationWorkingDays alone misleads here: it is
+   * elapsed working days from this project's own start, so a job that begins
+   * in December shows a shorter programme than one beginning in April while
+   * finishing three months later - the December start simply does not count
+   * the autumn it never used. The finish date is the figure to compare; these
+   * numbers say how much of the programme is weather.
+   */
+  weather?: {
+    /** Activities held back until a month their trade can work in. */
+    deferredTasks: number;
+    /** Working days inside activity spans that cannot be worked. */
+    lostWorkingDays: number;
+    /** The activity that loses the most, for the headline. */
+    worstTaskCode?: string;
+  };
 }
