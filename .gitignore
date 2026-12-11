@@ -33,3 +33,6 @@ yarn-error.log*
 # prisma
 /prisma/*.db
 .env*
+
+# Pre-regeneration snapshots of live schedule data. Never committed.
+backups/
