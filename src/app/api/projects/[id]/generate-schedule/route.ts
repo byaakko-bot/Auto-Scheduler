@@ -226,6 +226,7 @@ export async function POST(
           plannedStartDate: t.plannedStartDate,
           plannedEndDate: t.plannedEndDate,
           durationDays: t.durationDays,
+          weatherDelayDays: t.weatherDelayDays ?? null,
           isCritical: t.isCritical,
           isMilestone: t.isMilestone,
           floatDays: t.floatDays,

@@ -40,6 +40,7 @@ export default async function SchedulePage({
       plannedStartDate: t.plannedStartDate,
       plannedEndDate: t.plannedEndDate,
       durationDays: t.durationDays,
+      weatherDelayDays: t.weatherDelayDays,
       progressPct: t.progressPct,
       isCritical: t.isCritical,
       isMilestone: t.isMilestone,

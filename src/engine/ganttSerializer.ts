@@ -8,6 +8,8 @@ export interface GanttTask {
   start: string; // ISO date
   end: string; // ISO date
   durationDays: number;
+  /** Working days spanned but not worked, because the season shuts the trade out. */
+  weatherDelayDays?: number | null;
   progressPct: number;
   isCritical: boolean;
   isMilestone: boolean;
@@ -39,6 +41,7 @@ interface SerializableTask {
   plannedStartDate: Date | string;
   plannedEndDate: Date | string;
   durationDays: number;
+  weatherDelayDays?: number | null;
   progressPct?: number;
   isCritical: boolean;
   isMilestone: boolean;
@@ -73,6 +76,7 @@ export function serializeGantt(
     start: iso(t.plannedStartDate),
     end: iso(t.plannedEndDate),
     durationDays: t.durationDays,
+    weatherDelayDays: t.weatherDelayDays ?? null,
     progressPct: t.progressPct ?? 0,
     isCritical: t.isCritical,
     isMilestone: t.isMilestone,

@@ -217,7 +217,21 @@ export function GanttChart({
                     <span className="truncate font-medium text-slate-800">{t.name}</span>
                   </span>
                   <span className="text-right text-slate-500">
-                    {t.isMilestone ? "◆" : t.durationDays}
+                    {t.isMilestone ? (
+                      "◆"
+                    ) : (
+                      <>
+                        {t.durationDays}
+                        {(t.weatherDelayDays ?? 0) > 0 && (
+                          <span
+                            className="ml-1 text-amber-600"
+                            title={`Spans a further ${t.weatherDelayDays} working day(s) the trade cannot work`}
+                          >
+                            +{t.weatherDelayDays}
+                          </span>
+                        )}
+                      </>
+                    )}
                   </span>
                   <span className="text-right text-slate-500">{formatDateShort(t.start)}</span>
                   <span className="text-right text-slate-500">{formatDateShort(t.end)}</span>
@@ -300,7 +314,11 @@ export function GanttChart({
                 return (
                   <div
                     key={t.id}
-                    title={`${t.name}\n${formatDate(t.start)} → ${formatDate(t.end)}\n${t.durationDays} days · float ${t.floatDays}d`}
+                    title={`${t.name}\n${formatDate(t.start)} → ${formatDate(t.end)}\n${t.durationDays} days${
+                      (t.weatherDelayDays ?? 0) > 0
+                        ? ` + ${t.weatherDelayDays} days it cannot work`
+                        : ""
+                    } · float ${t.floatDays}d`}
                     onClick={() => {
                       setSelected(t);
                       setNewEnd(new Date(t.end).toISOString().slice(0, 10));
@@ -348,6 +366,12 @@ export function GanttChart({
             <div className="flex justify-between"><dt>Start</dt><dd>{formatDate(selected.start)}</dd></div>
             <div className="flex justify-between"><dt>Finish</dt><dd>{formatDate(selected.end)}</dd></div>
             <div className="flex justify-between"><dt>Duration</dt><dd>{selected.durationDays} days</dd></div>
+            {(selected.weatherDelayDays ?? 0) > 0 && (
+              <div className="flex justify-between text-amber-700">
+                <dt>Cannot work</dt>
+                <dd>{selected.weatherDelayDays} days</dd>
+              </div>
+            )}
             <div className="flex justify-between"><dt>Float</dt><dd>{selected.floatDays} days</dd></div>
             <div className="flex justify-between"><dt>Critical</dt><dd>{selected.isCritical ? "Yes" : "No"}</dd></div>
           </dl>

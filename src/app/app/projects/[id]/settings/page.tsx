@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import HolidaysEditor from "@/components/app/HolidaysEditor";
 import { db } from "@/lib/prisma";
 import { ProjectSettingsForm } from "@/components/app/ProjectSettingsForm";
 
@@ -51,6 +52,16 @@ export default async function ProjectSettingsPage({
           procurementPlaced: project.procurementPlaced,
         }}
       />
+
+      <section className="mt-10">
+        <h2 className="text-lg font-semibold text-slate-900">
+          Public holidays
+        </h2>
+        <p className="mb-4 mt-1 text-sm text-slate-600">
+          Non-working days for this project&apos;s calendar.
+        </p>
+        <HolidaysEditor projectId={project.id} />
+      </section>
     </div>
   );
 }

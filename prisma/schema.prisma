@@ -290,6 +290,12 @@ model PublicHoliday {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   date      DateTime
   name      String
+  // How this date got here: GENERATED from the country calendar, or ENTERED
+  // by a planner. Without it the UI cannot say which dates it supplied
+  // itself, and a user could not tell a mistake of ours from their own entry.
+  source    String   @default("ENTERED")
+
+  @@unique([projectId, date])
 }
 
 // ─── BUILDINGS ────────────────────────────────────────────────────
@@ -344,6 +350,11 @@ model Task {
   actualStartDate  DateTime?
   actualEndDate    DateTime?
   durationDays     Int
+  // Working days the activity spans but cannot work, because the season
+  // shuts its trade out. Kept apart from durationDays: the work content does
+  // not change when winter interrupts it, and the recovery route sizes a
+  // crew from quantity over duration.
+  weatherDelayDays Int?
   progressPct      Float       @default(0)
   status           TaskStatus  @default(NOT_STARTED)
   isCritical       Boolean     @default(false)

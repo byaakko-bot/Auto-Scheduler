@@ -32,6 +32,7 @@ export async function GET(
         plannedStartDate: t.plannedStartDate,
         plannedEndDate: t.plannedEndDate,
         durationDays: t.durationDays,
+      weatherDelayDays: t.weatherDelayDays,
         progressPct: t.progressPct,
         isCritical: t.isCritical,
         isMilestone: t.isMilestone,
