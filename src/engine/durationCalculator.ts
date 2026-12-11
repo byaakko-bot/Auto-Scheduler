@@ -414,8 +414,15 @@ export function calculateTaskDurations(
       };
     }
 
+    // Rates, cycles and seasonal rules are keyed on the template's own code.
+    // A per-location copy is called F1-B07, so every one of those lookups
+    // has to go through the code it was expanded from - otherwise each house
+    // silently falls back to a parametric guess and the whole rate library
+    // stops applying the moment a job is scheduled house by house.
+    const lookupCode = task.baseCode ?? task.code;
+
     const binding = bindingFor(
-      task.code,
+      lookupCode,
       inputs.constructionMethod,
       inputs.buildingType,
       {
@@ -435,7 +442,7 @@ export function calculateTaskDurations(
         // before the next is started, so no crew count takes it below
         // floors x cycle time. Without this a five-storey frame is "built"
         // in a week because the pour rate says so.
-        const cycleFloor = cycleConstrainedDays(task.code, inputs, context.templateName);
+        const cycleFloor = cycleConstrainedDays(lookupCode, inputs, context.templateName);
         const durationDays = Math.max(
           result.durationDays,
           cycleFloor,
@@ -449,7 +456,7 @@ export function calculateTaskDurations(
           quantity: Math.round(item.quantity),
           quantityUnit: item.unit,
           durationBasis: cycleGoverned
-            ? cycleBasis(task.code, inputs, cycleFloor, result.durationDays, context.templateName)
+            ? cycleBasis(lookupCode, inputs, cycleFloor, result.durationDays, context.templateName)
             : result.explanation,
           quantityDerivation: item.derivation,
           productivityCode: rate.code,
@@ -473,7 +480,7 @@ export function calculateTaskDurations(
     // not by a quantity — in-situ cores on a modular job — silently falls
     // back to a parametric guess and loses the cure entirely.
     const raw = computeDuration(task.durationFormula, inputs, task);
-    const cycleFloor = cycleConstrainedDays(task.code, inputs, context.templateName);
+    const cycleFloor = cycleConstrainedDays(lookupCode, inputs, context.templateName);
     const durationDays = Math.max(raw, cycleFloor, task.minDays ?? 1);
     return {
       ...task,
@@ -481,7 +488,7 @@ export function calculateTaskDurations(
       quantity: computeQuantity(task, inputs),
       durationBasis:
         cycleFloor > raw
-          ? cycleBasis(task.code, inputs, cycleFloor, raw, context.templateName)
+          ? cycleBasis(lookupCode, inputs, cycleFloor, raw, context.templateName)
           : basisFor(task, inputs, durationDays),
     };
   });
@@ -499,6 +506,16 @@ function basisFor(
   inputs: ProjectInputs,
   durationDays: number
 ): string {
+  // Say so when a whole-scheme allowance was divided between locations,
+  // rather than reporting a number smaller than the template holds and
+  // leaving the reader to wonder where it came from.
+  if (task.apportioned) {
+    return (
+      `${task.apportioned.whole}-day allowance for the whole scheme, ` +
+      `divided between ${task.apportioned.locations} locations ` +
+      `= ${durationDays} working day(s) here`
+    );
+  }
   if (task.durationFormula === "PERMIT_APPROVAL") {
     const weeks = inputs.permitWeeks ?? DEFAULT_PERMIT_WEEKS;
     const perWeek = workingDaysInWeek(inputs);

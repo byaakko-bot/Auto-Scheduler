@@ -66,6 +66,17 @@ export interface TemplatePredecessor {
 }
 
 export interface TaskTemplate {
+  /** Set when the activity belongs to one location of a multi-location job. */
+  locationId?: string;
+  locationLabel?: string;
+  /** The template code this was expanded from, shared by every location's copy. */
+  baseCode?: string;
+  /**
+   * Set when a fixed duration written for the whole scheme was divided
+   * between locations, so the basis can say so instead of quietly reporting
+   * a smaller number than the template holds.
+   */
+  apportioned?: { whole: number; locations: number };
   code: string;
   name: string;
   phase: string;
@@ -104,6 +115,12 @@ export interface ProjectInputs {
    * three-bedroom house three or four, so floor area alone cannot say.
    */
   moduleCount?: number;
+  /**
+   * Schedule each building (or floor) as its own set of activities, so trades
+   * can work different locations at once and a gang moves between them.
+   * Absent means one set of activities for the whole project, as before.
+   */
+  perLocation?: boolean;
   /**
    * Seasonal working windows. Absent means weather is not modelled at all,
    * which is what every project did before and what any location other than
@@ -198,6 +215,11 @@ export interface CpmResult {
 }
 
 export interface GeneratedTask {
+  /** Set when the activity belongs to one location of a multi-location job. */
+  locationId?: string;
+  locationLabel?: string;
+  /** The template code this was expanded from; the trade's crew pool. */
+  baseCode?: string;
   /**
    * Working days the activity spans but cannot work, because its trade is
    * shut out by the season. Separate from durationDays on purpose: the work
@@ -240,6 +262,8 @@ export interface FeasibilityReport {
   isFeasible: boolean;
 }
 
+import type { ResourceConflict } from "./resources";
+
 export interface GeneratedSchedule {
   tasks: GeneratedTask[];
   projectDurationWorkingDays: number;
@@ -247,4 +271,12 @@ export interface GeneratedSchedule {
   criticalPathCodes: string[];
   criticalPaths: string[][];
   feasibility: FeasibilityReport;
+  /** How the work was divided, when it was scheduled location by location. */
+  locations?: { id: string; label: string }[];
+  /**
+   * Crews asked to be in two places at once. Should always be empty: the
+   * levelling is done with real dependencies, so a conflict here means the
+   * expansion and the capacity model disagree.
+   */
+  resourceConflicts?: ResourceConflict[];
 }

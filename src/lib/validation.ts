@@ -59,6 +59,7 @@ export const createProjectSchema = z.object({
   numberOfUnits: z.number().int().nonnegative().optional().nullable(),
   numberOfBasements: z.number().int().nonnegative().default(0),
   numberOfBuildings: z.number().int().positive().default(1),
+  perLocation: z.boolean().optional(),
   moduleCount: z.number().int().positive().optional().nullable(),
   startDate: z.string(),
   targetEndDate: z.string().optional().nullable(),
@@ -90,6 +91,7 @@ export const updateProjectSchema = z.object({
   numberOfUnits: z.number().int().nonnegative().optional().nullable(),
   numberOfBasements: z.number().int().nonnegative().optional(),
   numberOfBuildings: z.number().int().positive().optional(),
+  perLocation: z.boolean().optional(),
   moduleCount: z.number().int().positive().optional().nullable(),
   // Resourcing, persisted so a regenerated schedule comes back the same.
   crewSize: z.number().int().positive().optional(),

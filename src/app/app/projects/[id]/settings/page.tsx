@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import CrewOptions from "@/components/app/CrewOptions";
 import HolidaysEditor from "@/components/app/HolidaysEditor";
 import { db } from "@/lib/prisma";
 import { ProjectSettingsForm } from "@/components/app/ProjectSettingsForm";
@@ -34,6 +35,7 @@ export default async function ProjectSettingsPage({
           numberOfUnits: project.numberOfUnits ?? 0,
           numberOfBasements: project.numberOfBasements,
           numberOfBuildings: project.numberOfBuildings,
+          perLocation: project.perLocation,
           moduleCount: project.moduleCount ?? 0,
           crewSize: project.crewSize,
           crewsPerTrade: project.crewsPerTrade,
@@ -52,6 +54,16 @@ export default async function ProjectSettingsPage({
           procurementPlaced: project.procurementPlaced,
         }}
       />
+
+      <section className="mt-10">
+        <h2 className="text-lg font-semibold text-slate-900">
+          Crews and the finish date
+        </h2>
+        <p className="mb-4 mt-1 text-sm text-slate-600">
+          What each extra crew per trade is worth on this project.
+        </p>
+        <CrewOptions projectId={project.id} />
+      </section>
 
       <section className="mt-10">
         <h2 className="text-lg font-semibold text-slate-900">

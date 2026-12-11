@@ -112,6 +112,7 @@ export async function POST(
       numberOfUnits: project.numberOfUnits ?? 1,
       numberOfBasements: project.numberOfBasements,
       numberOfBuildings,
+      perLocation: body.perLocation ?? project.perLocation,
       // Modular only. Null means not stated, and the takeoff says so rather
       // than hiding behind a number nobody chose.
       moduleCount: body.moduleCount ?? project.moduleCount ?? undefined,
@@ -227,6 +228,8 @@ export async function POST(
           plannedEndDate: t.plannedEndDate,
           durationDays: t.durationDays,
           weatherDelayDays: t.weatherDelayDays ?? null,
+          locationId: t.locationId ?? null,
+          locationLabel: t.locationLabel ?? null,
           isCritical: t.isCritical,
           isMilestone: t.isMilestone,
           floatDays: t.floatDays,

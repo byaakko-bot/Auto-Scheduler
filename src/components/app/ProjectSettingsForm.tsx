@@ -25,6 +25,7 @@ export interface ProjectSettings {
   numberOfUnits: number;
   numberOfBasements: number;
   numberOfBuildings: number;
+  perLocation: boolean;
   moduleCount: number;
   crewSize: number;
   crewsPerTrade: number;
@@ -101,6 +102,7 @@ export function ProjectSettingsForm({
           numberOfUnits: Number(form.numberOfUnits),
           numberOfBasements: Number(form.numberOfBasements),
           numberOfBuildings: Number(form.numberOfBuildings) || 1,
+          perLocation: form.perLocation,
           moduleCount: Number(form.moduleCount) || null,
           crewSize: Number(form.crewSize) || 1,
           crewsPerTrade: Number(form.crewsPerTrade) || 1,
@@ -277,6 +279,31 @@ export function ProjectSettingsForm({
               pours one building at a time.
             </p>
           </div>
+          {(Number(form.numberOfBuildings) > 1 ||
+            Number(form.numberOfFloors) > 1) && (
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                  checked={form.perLocation}
+                  onChange={(e) => set("perLocation", e.target.checked)}
+                />
+                <span>
+                  <span className="text-sm font-medium text-slate-900">
+                    Schedule house by house
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-snug text-slate-500">
+                    One set of activities per building (or per floor in a
+                    stacked building) instead of one for the whole job. Trades
+                    then work different locations at once and a gang moves
+                    between them. This changes the shape of the schedule, not
+                    just its dates — regenerate after turning it on.
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
           {form.constructionMethod === "MODULAR" && (
             <div>
               <label className={labelCls}>Volumetric modules</label>

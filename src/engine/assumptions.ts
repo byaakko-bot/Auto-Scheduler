@@ -10,6 +10,7 @@
 // Nothing here is a measured value. Every entry is marked
 // "ASSUMPTION – to be validated" and is listed back to the user.
 
+import { MAX_LOCATIONS, PROJECT_LEVEL_PHASES } from "./locations";
 import {
   ASTANA_MONTHLY_MEAN_C,
   KAZAKHSTAN_FIXED_HOLIDAYS,
@@ -307,6 +308,50 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     value: `${KAZAKHSTAN_FIXED_HOLIDAYS.length} fixed dates`,
     what: "Kazakhstan's fixed-date public holidays are applied as non-working days.",
     why: "Kurban Ait follows the Hajj and moves each year, so it is missing entirely — roughly one working day a year unaccounted for. Constitution Day on 30 August is included, though sources disagree on whether it is still a non-working day. Neither the weekend-substitution rule nor bridging days is modelled.",
+    status: ASSUMPTION_STATUS,
+  },
+  // ── Phase 2: house-by-house scheduling ──
+
+  {
+    code: "LOCATION_SPLIT_RULE",
+    value: "separate buildings first, then floors for stacked types",
+    what: "How a project's work is divided into locations.",
+    why: "Separate buildings win over floors, and the two are never combined, so twelve eight-storey blocks are scheduled as twelve locations and not ninety-six. A real programme would often zone a large floor plate as well, which this does not do.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "CREW_POOL_IS_ACTIVITY_CODE",
+    value: "one gang per activity code",
+    what: "The same activity in two locations is taken to need the same gang, and different activities never compete for one.",
+    why: "A stand-in for a real trade register. It is right that one groundworks gang moves between houses, but it also treats carpentry second fix and painting as separate pools when a small contractor may run one squad across both - and conversely never lets a plastering gang help with screeds.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "PROJECT_LEVEL_PHASES",
+    value: [...PROJECT_LEVEL_PHASES].join(", "),
+    what: "Phases kept once for the whole job rather than repeated per location.",
+    why: "Design, permits, procurement, shared site works and closeout are project-wide, as the brief asks. Inspections and commissioning are the arguable ones: on a twelve-house estate each house is usually signed off and handed over on its own, so a phased-handover scheme would want these per location.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "EARTHWORKS_PER_LOCATION",
+    value: "per location",
+    what: "Excavation is generated per house rather than once for the site.",
+    why: "Each house has its own dig and pad, so a gang moving between them is right. But bulk cut and fill across a sloping site is one shared operation, and this model cannot express the mix of the two.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "FIXED_DURATION_APPORTIONED",
+    value: "divided by the number of locations, minimum one day",
+    what: "A fixed duration written for the whole scheme is divided between locations when the activity is split per house.",
+    why: "It conserves the work content, which is better than charging a 14-day scheme allowance twelve times over - that put every copy of Sanitaryware on the critical path. But dividing is itself a guess: a trade has a minimum sensible visit, and the one-day floor means twelve houses can total more than the original allowance.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "MAX_LOCATIONS",
+    value: `${MAX_LOCATIONS} locations`,
+    what: "Projects larger than this are scheduled with the first 40 locations only.",
+    why: "A guard against a network too large to read or solve usefully. A genuine 200-house scheme needs phasing and release blocks, which is a planning decision rather than something to generate automatically - but the cap silently under-reports such a project, so it is surfaced to the user.",
     status: ASSUMPTION_STATUS,
   },
 ];

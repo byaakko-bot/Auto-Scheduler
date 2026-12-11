@@ -207,6 +207,10 @@ model Project {
   // Separate blocks on one site. Drives facade quantity and, because a gang
   // pours one building at a time, how many times a structural cycle repeats.
   numberOfBuildings  Int                @default(1)
+  // Schedule each building (or floor) as its own set of activities, so trades
+  // work different locations at once and a gang moves between them. Off by
+  // default: it changes the shape of the schedule, not just its numbers.
+  perLocation        Boolean            @default(false)
   // Volumetric modules. Stated rather than derived: a one-bedroom flat is
   // often one module and a three-bedroom house three or four, so floor area
   // alone cannot say. Modular projects only.
@@ -355,6 +359,11 @@ model Task {
   // not change when winter interrupts it, and the recovery route sizes a
   // crew from quantity over duration.
   weatherDelayDays Int?
+  // Which building or floor this activity belongs to, when the project is
+  // scheduled location by location. Null on a project-level activity and on
+  // every schedule generated before Phase 2.
+  locationId       String?
+  locationLabel    String?
   progressPct      Float       @default(0)
   status           TaskStatus  @default(NOT_STARTED)
   isCritical       Boolean     @default(false)

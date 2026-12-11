@@ -10,6 +10,16 @@ import { calculateTaskDurations } from "./durationCalculator";
 import { solve } from "./cpmSolver";
 import { selectTemplate, templateNameFor } from "./templateSelector";
 import {
+  assignmentsFromSchedule,
+  capacitiesFor,
+  detectResourceConflicts,
+} from "./resources";
+import {
+  deriveLocations,
+  expandForLocations,
+  inputsForOneLocation,
+} from "./locations";
+import {
   describeBlockedMonths,
   isWeatherBlocked,
   minTempFor,
@@ -72,7 +82,12 @@ export class ScheduleEngine {
    * be detected across passes.
    */
   private weatherAllowances(
-    tasks: { code: string; phase: string; durationDays: number }[],
+    tasks: {
+      code: string;
+      baseCode?: string;
+      phase: string;
+      durationDays: number;
+    }[],
     result: { nodes: { taskId: string; es: number; ef: number }[] },
     templateName: string,
     into: Map<string, WeatherAllowance> = new Map()
@@ -91,7 +106,11 @@ export class ScheduleEngine {
       const node = byId.get(task.code);
       if (!node || task.durationDays <= 0) continue;
 
-      const minTemp = minTempFor(task.code, task.phase, isDryStructure);
+      const minTemp = minTempFor(
+        task.baseCode ?? task.code,
+        task.phase,
+        isDryStructure
+      );
       if (minTemp === null) continue;
 
       // Walk the activity's own working days and count the blocked ones.
@@ -134,9 +153,48 @@ export class ScheduleEngine {
       }
     );
 
-    const withDurations = calculateTaskDurations(template, this.inputs, {
-      templateName,
-    });
+    // House-by-house scheduling. Durations are worked out twice on purpose:
+    // a project-level activity like design is sized from the whole scheme,
+    // while a location's foundations are sized from one house. Doing it once
+    // with either set of inputs gets one of the two badly wrong.
+    const plan = deriveLocations(this.inputs);
+    const expanding = this.inputs.perLocation === true && plan.locations.length > 1;
+
+    let withDurations: ReturnType<typeof calculateTaskDurations>;
+    if (expanding) {
+      const expanded = expandForLocations(
+        template,
+        plan,
+        this.inputs.crews ?? 1
+      );
+      const oneLocation = inputsForOneLocation(this.inputs, plan);
+
+      const projectSized = new Map(
+        calculateTaskDurations(
+          expanded.filter((t) => t.baseCode === undefined),
+          this.inputs,
+          { templateName }
+        ).map((t) => [t.code, t])
+      );
+      const locationSized = calculateTaskDurations(
+        expanded.filter((t) => t.baseCode !== undefined),
+        oneLocation,
+        { templateName }
+      );
+
+      // Rebuilt in the template's own order, so the schedule still reads
+      // design-to-handover rather than grouping by location.
+      const byCode = new Map([
+        ...projectSized,
+        ...locationSized.map((t) => [t.code, t] as const),
+      ]);
+      withDurations = expanded.map((t) => byCode.get(t.code)!);
+    } else {
+      withDurations = calculateTaskDurations(template, this.inputs, {
+        templateName,
+      });
+    }
+
     const nodes = buildScheduleNodes(withDurations);
 
     // A target end date becomes a real CPM deadline, so activities that cannot
@@ -223,6 +281,12 @@ export class ScheduleEngine {
         color: phaseColor(t.phase),
         quantity: t.quantity,
         quantityUnit: t.quantityUnit,
+        // Carried through so the loading profile can tell which gang an
+        // activity belongs to. Without these the conflict detector is handed
+        // an empty list and reports a clean schedule whatever the truth.
+        locationId: t.locationId,
+        locationLabel: t.locationLabel,
+        baseCode: t.baseCode,
         weatherDelayDays: t.weatherDelayDays,
         durationBasis: t.durationBasis,
         quantityDerivation: t.quantityDerivation,
@@ -261,6 +325,21 @@ export class ScheduleEngine {
       criticalPathCodes: tasks.filter((t) => t.isCritical).map((t) => t.code),
       criticalPaths: result.criticalPaths,
       feasibility,
+      locations: expanding
+        ? plan.locations.map((l) => ({ id: l.id, label: l.label }))
+        : undefined,
+      // Checked rather than assumed. The crew-return edges should make this
+      // empty, so anything in it means the levelling and the capacity model
+      // disagree - which is worth knowing loudly rather than trusting.
+      resourceConflicts: expanding
+        ? (() => {
+            const assignments = assignmentsFromSchedule(tasks);
+            return detectResourceConflicts(
+              assignments,
+              capacitiesFor(assignments, this.inputs.crews ?? 1)
+            );
+          })()
+        : undefined,
     };
   }
 }
