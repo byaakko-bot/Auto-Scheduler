@@ -354,4 +354,18 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     why: "A guard against a network too large to read or solve usefully. A genuine 200-house scheme needs phasing and release blocks, which is a planning decision rather than something to generate automatically - but the cap silently under-reports such a project, so it is surfaced to the user.",
     status: ASSUMPTION_STATUS,
   },
+  {
+    code: "AI_PREFILL_CONFIDENCE",
+    value: "HIGH and MEDIUM pre-filled; LOW withheld",
+    what: "A value the AI read from a document, or derived directly from one, is pre-filled into the new-project form. A value it inferred from convention is shown but left unticked.",
+    why: "The line has to fall somewhere, and this is the conservative side of it: an inferred crew size that quietly becomes an input produces a schedule nobody chose. A planner should check whether 'derived' is also too generous for their documents - a unit count worked out from a schedule of accommodation is a different kind of claim from an area read off a drawing.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "AI_EFFORT",
+    value: "medium effort, claude-opus-5-5",
+    what: "How much the extraction model is allowed to think about a document before answering.",
+    why: "Extraction is reading rather than reasoning, so medium is the starting point. If planners find it missing figures they would have caught, this is the first thing to raise - and the cost of raising it is tokens, not correctness.",
+    status: ASSUMPTION_STATUS,
+  },
 ];

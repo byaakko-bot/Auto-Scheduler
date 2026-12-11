@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import AiIntake, { type AppliedValues } from "@/components/app/AiIntake";
 import {
   Building2,
   Check,
@@ -102,9 +103,41 @@ export default function NewProjectWizard() {
   const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [error, setError] = useState("");
+  /** Fields an extraction read past without answering. */
+  const [unanswered, setUnanswered] = useState<Set<string>>(new Set());
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
+  }
+
+  /**
+   * Values the user ticked in the AI panel. Each one is coerced to the type
+   * the form field holds - the extraction is validated server-side, but a
+   * number arriving as a string would still render as a broken input.
+   */
+  function applyExtracted(values: AppliedValues, missing: string[] = []) {
+    setUnanswered(new Set(missing));
+    setForm((f) => {
+      const next: FormState = { ...f };
+      for (const [key, raw] of Object.entries(values)) {
+        if (!(key in next)) continue;
+        const current = next[key as keyof FormState];
+        if (typeof current === "number") {
+          const n = Number(raw);
+          if (Number.isFinite(n)) {
+            (next[key as keyof FormState] as number) = n;
+          }
+        } else if (typeof current === "string") {
+          (next[key as keyof FormState] as string) = String(raw);
+        }
+      }
+      // A project code is never in a BOQ, so derive it from the name the same
+      // way typing the name does - unless the user has already set one.
+      if (values.name && (!f.code || f.code === codeFromName(f.name))) {
+        next.code = codeFromName(String(values.name));
+      }
+      return next;
+    });
   }
 
   const canNext = () => {
@@ -228,6 +261,7 @@ export default function NewProjectWizard() {
       <div className="mt-8 rounded-xl border border-border bg-white p-6 shadow-sm">
         {step === 1 && (
           <div className="space-y-4">
+            <AiIntake onApply={applyExtracted} />
             <Field label="Project name">
               <input
                 className={inputCls}
@@ -338,7 +372,7 @@ export default function NewProjectWizard() {
             <Field label="Floors above ground">
               <input type="number" className={inputCls} value={form.numberOfFloors} onChange={(e) => set("numberOfFloors", Number(e.target.value))} />
             </Field>
-            <Field label="Basement levels">
+            <Field label="Basement levels" unanswered={unanswered.has("numberOfBasements")}>
               <input type="number" className={inputCls} value={form.numberOfBasements} onChange={(e) => set("numberOfBasements", Number(e.target.value))} />
             </Field>
             <Field label="Separate buildings" hint="Twelve houses are twelve structural cycles, not one — a gang pours one building at a time.">
@@ -349,7 +383,7 @@ export default function NewProjectWizard() {
                 <input type="number" min={0} className={inputCls} value={form.moduleCount} onChange={(e) => set("moduleCount", Number(e.target.value))} />
               </Field>
             )}
-            <Field label="Number of units">
+            <Field label="Number of units" unanswered={unanswered.has("numberOfUnits")}>
               <input type="number" className={inputCls} value={form.numberOfUnits} onChange={(e) => set("numberOfUnits", Number(e.target.value))} />
             </Field>
           </div>
@@ -360,7 +394,7 @@ export default function NewProjectWizard() {
             <Field label="Start date">
               <input type="date" className={inputCls} value={form.startDate} onChange={(e) => set("startDate", e.target.value)} />
             </Field>
-            <Field label="Target completion (optional)">
+            <Field label="Target completion (optional)" unanswered={unanswered.has("targetEndDate")}>
               <input type="date" className={inputCls} value={form.targetEndDate} onChange={(e) => set("targetEndDate", e.target.value)} />
             </Field>
             <Field label="Working days / week">
@@ -382,10 +416,10 @@ export default function NewProjectWizard() {
               <Field label="Workers per crew" hint="Defines what one gang is. The rate library quotes gang output, so this does not change output on its own.">
                 <input type="number" min={1} className={inputCls} value={form.crewSize} onChange={(e) => set("crewSize", Number(e.target.value))} />
               </Field>
-              <Field label="Crews per trade" hint="How many gangs are on site. This is the figure that divides the work.">
+              <Field label="Crews per trade" unanswered={unanswered.has("crewsPerTrade")} hint="How many gangs are on site. This is the figure that divides the work.">
                 <input type="number" min={1} className={inputCls} value={form.crewsPerTrade} onChange={(e) => set("crewsPerTrade", Number(e.target.value))} />
               </Field>
-              <Field label="Permitting (weeks)">
+              <Field label="Permitting (weeks)" unanswered={unanswered.has("permitWeeks")}>
                 <input type="number" className={inputCls} value={form.permitWeeks} onChange={(e) => set("permitWeeks", Number(e.target.value))} />
               </Field>
             </div>
@@ -457,16 +491,29 @@ const inputCls =
 function Field({
   label,
   hint,
+  unanswered,
   children,
 }: {
   label: string;
   hint?: string;
+  /**
+   * The document was read and did not answer this one, so whatever is in the
+   * box is this form's default rather than anything about the project. Worth
+   * saying at the field: a default basement level is a phantom storey, and
+   * the panel that explains it lives back on step one.
+   */
+  unanswered?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
       {children}
+      {unanswered ? (
+        <span className="mt-1 block text-xs leading-snug text-amber-700">
+          The document did not say — this is the default, not a reading.
+        </span>
+      ) : null}
       {hint ? (
         <span className="mt-1 block text-xs leading-snug text-slate-500">{hint}</span>
       ) : null}
