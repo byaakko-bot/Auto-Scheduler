@@ -56,9 +56,11 @@ export interface AiProvider {
 }
 
 export class MissingApiKeyError extends Error {
-  constructor() {
+  constructor(reason: "unset" | "malformed" = "unset") {
     super(
-      "No AI key is configured on the server. Set ANTHROPIC_API_KEY in the server environment, or fill the form in by hand."
+      reason === "malformed"
+        ? 'The server\'s ANTHROPIC_API_KEY does not look like an Anthropic key (they begin "sk-ant-"). Correct it, or fill the form in by hand.'
+        : "No AI key is configured on the server. Set ANTHROPIC_API_KEY in the server environment, or fill the form in by hand."
     );
     this.name = "MissingApiKeyError";
   }
@@ -166,11 +168,61 @@ class AnthropicProvider implements AiProvider {
  * explanation instead of a button that always fails.
  */
 export function aiConfigured(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return usableKey() !== null;
 }
 
 export function aiProvider(): AiProvider {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) throw new MissingApiKeyError();
+  const key = usableKey();
+  if (!key) {
+    // Distinguish the two, because "set the key" is useless advice to someone
+    // who has already set it and stored the wrong string.
+    throw new MissingApiKeyError(
+      process.env.ANTHROPIC_API_KEY ? "malformed" : "unset"
+    );
+  }
   return new AnthropicProvider(key, process.env.AI_MODEL || DEFAULT_MODEL);
+}
+
+/** Every Anthropic credential begins this way, API keys and OAuth tokens alike. */
+const KEY_PREFIX = "sk-ant-";
+
+/**
+ * The shortest value we will treat as a credential. Real ones run to about a
+ * hundred characters; this is a floor that catches a truncated paste or a
+ * placeholder, not an assertion about the format - that is Anthropic's to
+ * change, so the check stays deliberately loose.
+ */
+const MIN_KEY_LENGTH = 40;
+
+let warnedAboutShape = false;
+
+/**
+ * The key as the server can actually use it, or null if there is none.
+ *
+ * Trimmed, because a value pasted into a hosting dashboard or written by a
+ * shell heredoc often carries a newline, and an invisible character is no
+ * reason to refuse a working key.
+ *
+ * Shape-checked, because a variable holding the wrong string is worse than one
+ * holding nothing. Asking only whether the variable existed is what put a
+ * deployment into its worst state: the UI saw a configured server, offered to
+ * read a BOQ, and every upload died at the provider with a 401 - which reads
+ * to a user as a broken feature rather than an unconfigured one.
+ */
+function usableKey(): string | null {
+  const raw = process.env.ANTHROPIC_API_KEY;
+  if (!raw) return null;
+  const key = raw.trim();
+  if (!key.startsWith(KEY_PREFIX) || key.length < MIN_KEY_LENGTH) {
+    if (!warnedAboutShape) {
+      warnedAboutShape = true;
+      // Whoever set it believes this deployment is configured. Say otherwise
+      // in the server log rather than leaving the feature quietly off.
+      console.warn(
+        "[ai] ANTHROPIC_API_KEY is set but does not look like an Anthropic key; AI extraction stays switched off."
+      );
+    }
+    return null;
+  }
+  return key;
 }
