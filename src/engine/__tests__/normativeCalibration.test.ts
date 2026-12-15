@@ -6,7 +6,8 @@ import { BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL } from "../assumptions";
 import { applyNormCoefficient, normCoefficient } from "../durationCalculator";
 import { generateSchedule as generate } from "../index";
 import { LOW_RISE_COEFFICIENT } from "../normative";
-import type { ProjectInputs } from "../types";
+import type { ProjectInputs, ScheduleNode } from "../types";
+import { analyseScheduleHealth } from "../scheduleHealth";
 import { ENGINE_ASSUMPTIONS } from "../assumptions";
 import {
   NORM_METHOD_FACTOR,
@@ -317,5 +318,52 @@ describe("the sourced figures reach the reader", () => {
     for (const a of ENGINE_ASSUMPTIONS) {
       expect(sourced.has(a.code), a.code).toBe(false);
     }
+  });
+});
+
+describe("the norm's maximum technological break", () => {
+  // The CPM solver has no maximum lag, so procurement or a weather deferral
+  // can open a gap the norm would not accept - and an open excavation left
+  // through a Kazakh winter is a real cost, not a paperwork problem.
+  const node = (
+    taskId: string,
+    es: number,
+    durationDays: number
+  ): ScheduleNode => ({
+    taskId,
+    durationDays,
+    predecessors: [],
+    es,
+    ef: es + durationDays,
+    ls: es,
+    lf: es + durationDays,
+    float: 0,
+    freeFloat: 0,
+    isCritical: true,
+    band: "CRITICAL",
+  });
+
+  const phases = new Map([
+    ["F1", "FOUNDATIONS"],
+    ["ST1", "STRUCTURE"],
+  ]);
+
+  const findingFor = (structureStart: number) =>
+    analyseScheduleHealth({
+      nodes: [node("F1", 0, 20), node("ST1", structureStart, 50)],
+      phaseByCode: phases,
+      workingDaysPerWeek: 5,
+    }).findings.find((f) => f.check === "technological-break");
+
+  it("says nothing about a normal handover between the two", () => {
+    expect(findingFor(22)).toBeUndefined();
+  });
+
+  it("flags a gap beyond three months, and cites the clause", () => {
+    // 20 + 80 working days is about 4.6 months on a five-day week.
+    const finding = findingFor(100);
+    expect(finding).toBeDefined();
+    expect(finding!.message).toMatch(/9\.1\.5/);
+    expect(finding!.taskCodes).toContain("ST1");
   });
 });

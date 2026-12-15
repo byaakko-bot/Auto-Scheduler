@@ -74,11 +74,20 @@ export async function POST(
       project.startDate.getUTCFullYear()
     );
 
-    // Seasonal working windows, for the one city whose climate is known.
+    // Seasonal working windows, for the cities whose climate is known.
     // Anywhere else is scheduled as though weather does not exist, which is
-    // what every project did before and is visible as such rather than
-    // silently applying Astana's winter to a job in Dubai.
+    // visible as such rather than silently applying Astana's winter to a job
+    // in Dubai.
     const climate = climateForCity(project.city);
+
+    // Almaty sits in a seismic zone of 7 or above, which carries a x1.05
+    // duration coefficient under СП РК 1.03-101-2013* cl. 4.11 - the only one
+    // of that group the norm makes prescriptive rather than advisory. Derived
+    // from the city rather than asked of the user, because it is a fact about
+    // the ground and not a choice about the programme.
+    const seismicCity = ["almaty", "alma-ata", "almati"].includes(
+      (project.city ?? "").trim().toLowerCase()
+    );
 
     // Separate blocks drive facade quantity — eleven small buildings have far
     // more external wall than one block of the same total area — and govern
@@ -131,6 +140,10 @@ export async function POST(
       workingHoursPerDay: project.workingHoursPerDay,
       holidays,
       climate,
+      // Statutory consent comes from the country's own stack rather than one
+      // global 63-day figure. A stated permitWeeks still wins over it.
+      country: project.country,
+      siteConditions: { seismic: seismicCity },
       permitWeeks,
       nearCriticalThreshold: project.nearCriticalThresholdDays,
       watchThreshold: project.watchThresholdDays,

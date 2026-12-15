@@ -6,6 +6,7 @@
 // useful if you can see the 13.
 
 import { CircularDependencyError, solve } from "./cpmSolver";
+import { MAX_TECHNOLOGICAL_BREAK_MONTHS } from "./normative";
 import type { ScheduleNode } from "./types";
 
 export type HealthSeverity = "CRITICAL" | "WARNING" | "INFO";
@@ -58,6 +59,13 @@ export interface HealthInput {
   /** Activities whose actual start precedes a predecessor's finish. */
   outOfSequence?: string[];
   thresholds?: Partial<HealthThresholds>;
+  /**
+   * Phase per activity code, for checks that depend on what the work is
+   * rather than only on how it is linked.
+   */
+  phaseByCode?: Map<string, string>;
+  /** Working days per week, to express a working-day gap in months. */
+  workingDaysPerWeek?: number;
 }
 
 export interface CategoryScore {
@@ -112,6 +120,54 @@ export function analyseScheduleHealth(input: HealthInput): HealthReport {
   }
 
   // ── LOGIC ───────────────────────────────────────────────────────
+
+  // The norm caps the gap between finishing the substructure and starting
+  // the superstructure at three months under phased development (СП РК
+  // 1.03-102-2014* cl. 9.1.5). The CPM solver has no maximum lag at all, so
+  // a long procurement leg or a weather deferral can open a gap that would
+  // not be accepted - and an open excavation left over a Kazakh winter is a
+  // real cost, not a paperwork problem.
+  const phases = input.phaseByCode;
+  if (phases) {
+    const finishOf = (phase: string) =>
+      nodes
+        .filter((n) => phases.get(n.taskId) === phase && n.durationDays > 0)
+        .reduce((m, n) => Math.max(m, n.ef), -Infinity);
+    const startOf = (phase: string) =>
+      nodes
+        .filter((n) => phases.get(n.taskId) === phase && n.durationDays > 0)
+        .reduce((m, n) => Math.min(m, n.es), Infinity);
+
+    const subFinish = finishOf("FOUNDATIONS");
+    const superStart = startOf("STRUCTURE");
+    if (Number.isFinite(subFinish) && Number.isFinite(superStart)) {
+      const gapWorkingDays = superStart - subFinish;
+      const perWeek = input.workingDaysPerWeek ?? 5;
+      const gapMonths = (gapWorkingDays / perWeek) * (7 / 30.44);
+      if (gapMonths > MAX_TECHNOLOGICAL_BREAK_MONTHS) {
+        add({
+          check: "technological-break",
+          category: "LOGIC",
+          severity: "WARNING",
+          message:
+            `${Math.round(gapWorkingDays)} working days (about ` +
+            `${gapMonths.toFixed(1)} months) separate the end of the ` +
+            `substructure from the start of the superstructure. ` +
+            `СП РК 1.03-102-2014* cl. 9.1.5 permits ` +
+            `${MAX_TECHNOLOGICAL_BREAK_MONTHS} months, and the two legs ` +
+            `together must still fit inside the normative duration.`,
+          taskCodes: nodes
+            .filter(
+              (n) =>
+                phases.get(n.taskId) === "STRUCTURE" && n.es === superStart
+            )
+            .map((n) => n.taskId)
+            .slice(0, 5),
+          penalty: 6,
+        });
+      }
+    }
+  }
 
   // Circular dependencies make every other check meaningless, so run first.
   let solved: ReturnType<typeof solve> | null = null;
