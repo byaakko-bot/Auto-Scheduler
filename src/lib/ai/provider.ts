@@ -55,6 +55,25 @@ export interface AiProvider {
   run(request: AiRequest): Promise<AiResult>;
 }
 
+
+/**
+ * The `format` object for a schema-constrained response.
+ *
+ * Exactly a type and a schema. It once also carried the schema's name, which
+ * reads as harmless documentation and is not: the API answers
+ * "output_config.format.name: Extra inputs are not permitted" and the request
+ * dies before the model sees it. Anything added here must be a field the
+ * documented format object accepts.
+ */
+export function jsonSchemaFormat(schema: Record<string, unknown>) {
+  return { type: "json_schema" as const, schema };
+}
+
+/** Effort sits beside the format, not inside it. */
+export function outputConfigFor(schema: Record<string, unknown>) {
+  return { effort: DEFAULT_EFFORT, format: jsonSchemaFormat(schema) };
+}
+
 export class MissingApiKeyError extends Error {
   constructor(reason: "unset" | "malformed" = "unset") {
     super(
@@ -117,14 +136,9 @@ class AnthropicProvider implements AiProvider {
       // A refused extraction should fall back rather than simply fail: the
       // user is waiting on a form, not on this model in particular.
       fallbacks: "default",
-      output_config: {
-        effort: DEFAULT_EFFORT,
-        format: {
-          type: "json_schema",
-          schema: request.jsonSchema as Record<string, unknown>,
-          name: request.schemaName,
-        },
-      },
+      output_config: outputConfigFor(
+        request.jsonSchema as Record<string, unknown>
+      ),
       system: request.system,
       messages: [{ role: "user", content }],
     });
