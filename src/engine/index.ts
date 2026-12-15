@@ -21,8 +21,11 @@ import {
 } from "./locations";
 import {
   describeBlockedMonths,
+  coldPenaltyDays,
+  coldResponseFor,
+  describeMonths,
   isWeatherBlocked,
-  minTempFor,
+  measuresMonths,
 } from "./weather";
 import type {
   FeasibilityReport,
@@ -168,51 +171,65 @@ export class ScheduleEngine {
       const node = byId.get(task.code);
       if (!node || task.durationDays <= 0) continue;
 
-      const minTemp = minTempFor(
+      const response = coldResponseFor(
         task.baseCode ?? task.code,
         task.phase,
         isDryStructure
       );
-      if (minTemp === null) continue;
+      if (!response) continue;
 
-      // An activity whose predecessors free it up inside a closed season does
-      // not begin at a crawl: it waits. Find the first working day its trade
-      // can actually start, and treat that as a start constraint.
+      // An activity whose predecessors free it up inside a season it cannot
+      // work in at all does not begin at a crawl: it waits. But most trades
+      // have no such season. Concrete has none - it carries on under
+      // enclosure and heating - so only masonry, membranes and the two
+      // unsourced trades defer here, and the rest simply slow down.
       let startOffset = node.es;
       let deferred = 0;
-      while (
-        isWeatherBlocked(
-          workingDayDate(this.inputs.startDate, startOffset, this.calendar),
-          minTemp,
-          climate
-        ) &&
-        deferred < MAX_DEFER_WORKING_DAYS
-      ) {
-        startOffset++;
-        deferred++;
+      if (response.stopBelowC !== null) {
+        while (
+          isWeatherBlocked(
+            workingDayDate(this.inputs.startDate, startOffset, this.calendar),
+            response.stopBelowC,
+            climate
+          ) &&
+          deferred < MAX_DEFER_WORKING_DAYS
+        ) {
+          startOffset++;
+          deferred++;
+        }
       }
 
-      // From that start, count the working days it still loses to a season
-      // closing part-way through - a long run of blockwork begun in October
-      // stops in November whatever its start date.
+      // From that start, charge the span for the cold it still runs through:
+      // a stopped month costs the whole day, a month under winter measures
+      // costs the fraction its measures factor implies. This is what replaced
+      // deleting the winter outright.
       const span = Math.max(node.ef - node.es, 1);
-      let blocked = 0;
+      const means: number[] = [];
       for (let offset = startOffset; offset < startOffset + span; offset++) {
         const day = workingDayDate(this.inputs.startDate, offset, this.calendar);
-        if (isWeatherBlocked(day, minTemp, climate)) blocked++;
+        means.push(climate.monthlyMeanC[day.getUTCMonth()]);
       }
+      const penalty = Math.ceil(coldPenaltyDays(means, response));
 
       const existing = out.get(task.code);
       const previousDays = existing?.days ?? 0;
       const previousDefer = existing?.deferTo ?? 0;
       // Allowances only ever grow, which is what makes the iteration settle.
-      const days = Math.max(blocked, previousDays);
+      const days = Math.max(penalty, previousDays);
       const deferTo = Math.max(startOffset, previousDefer);
 
       if (days > previousDays || deferTo > previousDefer) {
+        const stopped =
+          response.stopBelowC !== null
+            ? `stops below ${response.stopBelowC} °C in ${climate.name} ` +
+              `(${describeBlockedMonths(response.stopBelowC, climate)})`
+            : `never stops for cold in ${climate.name}`;
+        const measures = describeMonths(measuresMonths(response, climate));
         const why =
-          `${task.phase.toLowerCase()} stops below ${minTemp} °C in ` +
-          `${climate.name}, which rules out ${describeBlockedMonths(minTemp, climate)}`;
+          `${task.phase.toLowerCase()} ${stopped}, and works under winter ` +
+          `measures below ${response.measuresBelowC} °C in ${measures}, ` +
+          `which costs about ` +
+          `${Math.round((response.measuresFactor - 1) * 100)}% more time`;
         out.set(task.code, {
           days,
           why,

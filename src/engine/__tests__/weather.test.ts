@@ -4,6 +4,7 @@ import { DEFAULT_PRODUCTIVITY } from "../constants";
 import {
   ASTANA,
   blockedMonths,
+  PHASE_COLD_RESPONSE,
   holidaysForCountry,
   kazakhstanHolidays,
   minTempFor,
@@ -74,7 +75,11 @@ describe("Astana's working season", () => {
 
   it("shuts earthworks out of the hard-frozen months only", () => {
     // Frozen ground, not curing: a lower threshold and a shorter stoppage.
-    expect(blockedMonths(-5, ASTANA)).toEqual([0, 1, 2, 11]);
+    // November joined this list when the climate array was replaced with the
+    // verified station figures: the mean is -5.2 °C, not the -5.0 that was
+    // typed in before, and the threshold is a strict <. A month decided by a
+    // rounding choice is exactly what sourcing the array was meant to stop.
+    expect(blockedMonths(-5, ASTANA)).toEqual([0, 1, 2, 10, 11]);
   });
 
   it("lets a dry frame carry on through the winter", () => {
@@ -175,7 +180,15 @@ describe("Astana's working season", () => {
     expect(autumn.projectEndDate.getTime()).toBeGreaterThan(
       spring.projectEndDate.getTime()
     );
-    expect(autumn.projectDurationWorkingDays).toBeLessThan(
+    // This assertion flipped when the model stopped deleting the winter.
+    //
+    // Under the old binary model the September job waited out the cold and so
+    // counted none of it: it reported FEWER working days while handing over
+    // months later. Now the cold is worked through under winter measures, so
+    // those days are on the programme where a planner can see them and price
+    // them. A September start costs more on both figures, which is what a
+    // Kazakh contractor would tell you.
+    expect(autumn.projectDurationWorkingDays).toBeGreaterThan(
       spring.projectDurationWorkingDays
     );
   });
@@ -204,16 +217,35 @@ describe("Astana's working season", () => {
 });
 
 describe("thresholds by trade", () => {
+  // `minTempFor` now reports the temperature at which a trade STOPS, not the
+  // one at which winter measures begin. Most trades have no such temperature,
+  // and that absence is the correction: three independent systems - VDZ B 21,
+  // ACI 306R-16 and МДС 12-48.2009 - describe +5 °C as the point where
+  // heating and enclosure start, not where work ends.
   it.each([
-    ["EARTHWORKS", -5],
-    ["FOUNDATIONS", 5],
-    ["ENVELOPE", 5],
-    ["ROOF", 5],
+    // The only genuine numeric floor in the whole body of evidence: masonry
+    // units are not laid below 20 °F. TMS 602 via IMI Table 1.
+    ["ENVELOPE", -6.7],
+    // Bitumen thick coatings state a minimum application temperature, and
+    // some products go to +1 °C. The one trade whose stop is real.
+    ["ROOF", 1],
+    // Both still assumptions, and both deliberately left at the value they
+    // always had rather than loosened on an absence of evidence.
     ["FACADE", 5],
     ["EXTERNAL_WORKS", 5],
-  ])("stops %s below %i °C", (phase, expected) => {
-    expect(minTempFor("X1", phase, false)).toBe(expected);
+    ["EARTHWORKS", -5],
+  ])("stops %s below %s °C", (phase, expected) => {
+    expect(minTempFor("X1", phase as string, false)).toBe(expected);
   });
+
+  it.each(["FOUNDATIONS", "STRUCTURE"])(
+    "does not stop %s at any temperature - concrete works under measures",
+    (phase) => {
+      expect(minTempFor("X1", phase, false)).toBeNull();
+      expect(PHASE_COLD_RESPONSE[phase].measuresBelowC).toBe(5);
+      expect(PHASE_COLD_RESPONSE[phase].measuresFactor).toBeGreaterThan(1);
+    }
+  );
 
   it.each(["PARTITIONS", "PLASTERING", "FINISHING", "MEP_ROUGH", "HANDOVER"])(
     "does not stop %s at all",
