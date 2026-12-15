@@ -298,24 +298,24 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
   // ── Item 6: seasons and statutory holidays ──
 
   {
-    code: "ASTANA_CLIMATE",
-    value: ASTANA_MONTHLY_MEAN_C.map((t) => t.toFixed(1)).join(", "),
-    what: "Monthly mean temperatures for Astana, used to decide which months a trade can work in.",
-    why: "Approximate 1991-2020 normals typed into a source file. Published datasets differ by two or three degrees, and several thresholds sit within a degree of April and October, so the working season can move by a whole month depending on whose figures are used. Hard-coded for Astana: any other city is currently treated as having no weather at all.",
+    code: "CLIMATE_COVERS_TWO_CITIES",
+    value: "Astana and Almaty only",
+    what: "Which locations the engine holds climate data for.",
+    why: "The arrays themselves are now verified station figures and have moved to NORMATIVE_VALUES. What remains an assumption is the coverage: every city other than these two is still scheduled with no weather at all, which is deliberate - guessing Astana's winter for a job in Tbilisi would be far worse than modelling none - but it means a Georgian or German programme carries no seasonal allowance whatever.",
     status: ASSUMPTION_STATUS,
   },
   {
     code: "WEATHER_THRESHOLDS",
-    value: "earthworks -5 °C, concrete/mortar/membranes/render +5 °C, dry erection -20 °C",
-    what: "The monthly mean below which each trade stops.",
-    why: "Judged, not sourced. Real limits depend on the specification — a concrete mix with accelerators and heated aggregate pours colder than +5 °C, and a contractor with enclosures works through a Kazakh winter at a cost. The engine stops the work rather than pricing the winter measures.",
+    value: "earthworks -5 °C, facade and external works +5 °C",
+    what: "The temperature thresholds that are still invented rather than sourced.",
+    why: "Concrete, masonry and membranes now carry sourced regimes and have moved to NORMATIVE_VALUES. These three have not. No source anywhere gives a temperature limit for excavating frozen ground, for paving or for planting. Facade is worse than unsourced: the German '+5 °C for render and paint' figures were checked and did not verify against any ATV text, and the defensible replacement is a dew-point rule - surface at least 3 °C above the ambient dew point - which needs data this engine does not hold. All three keep the value they always had rather than being loosened on an absence of evidence.",
     status: ASSUMPTION_STATUS,
   },
   {
     code: "WEATHER_ON_MONTHLY_MEANS",
-    value: "whole month blocked or open",
-    what: "A trade either works for a whole month or not at all.",
-    why: "A schedule built a year ahead cannot know a Tuesday's weather, so a monthly mean is the honest granularity. It does overstate the edges: early April and late October have workable spells this model throws away, and a mild winter week is not credited.",
+    value: "one factor per calendar month",
+    what: "Cold is applied a month at a time, from the month's mean temperature.",
+    why: "No published rule works this way, and that is the honest gap. МДС 12-48.2009's test is explicitly a two-condition DAILY one - mean below +5 °C and minimum below 0 °C - and BUAK, the only fully numeric legally operative ruleset found, works on hourly measured quantities at a named station. A monthly mean also cannot tell Astana from Almaty as sharply as it should: both show five months under +5 °C despite a 9.9 °C gap in January. The fix is to run daily or hourly criteria over real series rather than to refine the array.",
     status: ASSUMPTION_STATUS,
   },
   {
@@ -370,10 +370,10 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     status: ASSUMPTION_STATUS,
   },
   {
-    code: "WEATHER_DEFERS_NOT_STRETCHES",
-    value: "start pushed to the next workable month; only the remainder stretches",
-    what: "An activity whose predecessors free it up inside a closed season waits for a month its trade can work in, as a real start constraint. Only the days a season takes from it part-way through are treated as span it cannot work.",
-    why: "The alternative, which this replaced, let work begin in January and run slowly - it reached roughly the right finish date while reporting concrete being poured through a Kazakh winter, and it gave the predecessors float they did not have. What a planner should check is the converse risk: this model will not pull a start earlier to fit an activity inside a window, so a long activity started in September still straddles rather than waiting for the following spring.",
+    code: "WEATHER_STRETCHES_AND_DEFERS",
+    value: "stretch under measures; defer only where the work genuinely stops",
+    what: "Cold lengthens an activity rather than postponing it, except for the few trades with a real stop temperature.",
+    why: "This replaced a model that deferred everything past the whole closed season, which deleted five months a year from an Astana programme and could not reproduce a project that exists. Two things a planner should still check: the stretch is derived from the cure table applied to the engine's own cycle composition, not published as a factor by anyone; and the model still will not pull a start EARLIER to fit an activity inside a warm window, so a long activity beginning in September works through the winter slowly rather than waiting for spring.",
     status: ASSUMPTION_STATUS,
   },
   {

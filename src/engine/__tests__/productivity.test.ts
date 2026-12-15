@@ -223,7 +223,10 @@ describe("structural cycle constraint", () => {
       crews: 5,
     });
     const st1 = s.tasks.find((t) => t.code === "ST1")!;
-    expect(st1.durationDays).toBe(40); // 5 floors x 8-day cycle
+    // 5 floors x 10-day cycle. Was 8 days: AAC blocks here mean an RC frame
+    // with AAC infill - the cycle table says the frame "still cures" - so it
+    // cycles as the reinforced-concrete frame it actually is.
+    expect(st1.durationDays).toBe(50);
     expect(st1.durationBasis).toContain("cure");
   });
 

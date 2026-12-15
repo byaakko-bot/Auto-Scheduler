@@ -100,8 +100,14 @@ export const METHOD_MODIFIERS: Record<ConstructionMethod, MethodModifier> = {
  */
 export const STRUCTURE_CYCLE_DAYS_PER_FLOOR: Record<ConstructionMethod, number> = {
   REINFORCED_CONCRETE: 10, // formwork + rebar + pour + 7-day cure + strike
-  MASONRY_BLOCKWORK: 8,
-  AAC_BLOCKS: 8, // RC frame with AAC infill still cures
+  // Was 8 - faster than the concrete frame, which inverted the norm's own
+  // ordering and survived the METHOD_MODIFIERS correction because the
+  // structure factor only reaches the fallback formulas; the cycle table is
+  // what actually drives a rate-driven schedule. Derived from the norm's
+  // above-ground leg: brick 4.5 months against monolithic 4 over 9 storeys is
+  // 1.125, so 10 x 1.125 = 11.
+  MASONRY_BLOCKWORK: 11,
+  AAC_BLOCKS: 10, // an RC frame with AAC infill cycles as the RC frame it is
   AAC_PANELS: 7,
   HYBRID: 7,
   PRECAST_CONCRETE: 5, // cured off site; erection and stitching only

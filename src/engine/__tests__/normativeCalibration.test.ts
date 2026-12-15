@@ -289,3 +289,33 @@ describe("consent and site setup reach the schedule", () => {
     expect(school.durationDays).toBeGreaterThanOrEqual(60);
   });
 });
+
+describe("the sourced figures reach the reader", () => {
+  // A figure nobody can see is a figure nobody can check, and a spreadsheet
+  // gets forwarded to people who never opened the app.
+  it("carries every sourced value with its document", () => {
+    for (const n of NORMATIVE_VALUES) {
+      expect(n.source.length, n.code).toBeGreaterThan(10);
+      expect(n.status).toBe("SOURCED – published figure");
+      expect(["NORMATIVE", "OBSERVED"]).toContain(n.kind);
+    }
+  });
+
+  // The distinction the whole exercise rests on. A norm says how long a
+  // building should take; a statistic says how long one did. Pooling them
+  // would reintroduce exactly the error that makes Destatis' 27 months
+  // useless as a target.
+  it("keeps normative and observed apart", () => {
+    const observed = NORMATIVE_VALUES.filter((n) => n.kind === "OBSERVED");
+    const normative = NORMATIVE_VALUES.filter((n) => n.kind === "NORMATIVE");
+    expect(observed.length).toBeGreaterThan(0);
+    expect(normative.length).toBeGreaterThan(0);
+  });
+
+  it("does not quietly relabel an assumption as a source", () => {
+    const sourced = new Set(NORMATIVE_VALUES.map((n) => n.code));
+    for (const a of ENGINE_ASSUMPTIONS) {
+      expect(sourced.has(a.code), a.code).toBe(false);
+    }
+  });
+});
