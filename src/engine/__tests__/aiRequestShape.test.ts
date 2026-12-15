@@ -1,41 +1,45 @@
 /**
  * The request body the API will accept.
  *
- * `output_config.format` carried a `name`, and the API answers
- * "output_config.format.name: Extra inputs are not permitted" - a 400 before
- * the model reads anything. The documented format object holds a type and a
- * schema, nothing else.
- *
- * This is the second request-shape defect found only by a live call, after the
- * nullable enum. Both were invisible to the existing tests because the provider
- * is stubbed there, so the body was never built, let alone validated. Hence a
- * builder that can be asserted on without a network call or a key.
+ * Three defects in a row lived here, each found only by a live call because
+ * the provider is stubbed in every other test: a schema name the API rejects
+ * as an unrecognised field, a nullable enum written as a multi-typed enum, and
+ * finally a schema too large to compile into a grammar at all. The body is
+ * built by exported functions so its shape can be asserted without a key.
  */
 
 import { describe, expect, it } from "vitest";
-import { jsonSchemaFormat, DEFAULT_EFFORT, outputConfigFor } from "@/lib/ai/provider";
+import { outputConfigFor, schemaInstruction, DEFAULT_EFFORT } from "@/lib/ai/provider";
 
 describe("the output_config sent with an extraction", () => {
-  const schema = { type: "object", additionalProperties: false, properties: {} };
-
-  it("names only the two fields the format object accepts", () => {
-    expect(Object.keys(jsonSchemaFormat(schema)).sort()).toEqual(["schema", "type"]);
+  it("carries effort and nothing else", () => {
+    expect(Object.keys(outputConfigFor())).toEqual(["effort"]);
+    expect(outputConfigFor().effort).toBe(DEFAULT_EFFORT);
   });
 
-  it("does not carry a name, which the API rejects outright", () => {
-    expect(jsonSchemaFormat(schema)).not.toHaveProperty("name");
+  it("sends no format, which is what could not be compiled", () => {
+    expect(outputConfigFor()).not.toHaveProperty("format");
   });
 
-  it("declares json_schema and passes the schema through untouched", () => {
-    const format = jsonSchemaFormat(schema);
-    expect(format.type).toBe("json_schema");
-    expect(format.schema).toBe(schema);
+  it("sends no name, which the API rejects outright", () => {
+    expect(outputConfigFor()).not.toHaveProperty("name");
+  });
+});
+
+describe("asking for the shape in the prompt instead", () => {
+  const schema = { type: "object", properties: { a: { type: "string" } } };
+
+  it("includes the schema itself, so the model has the field names", () => {
+    expect(schemaInstruction(schema)).toContain(JSON.stringify(schema));
   });
 
-  it("sets effort alongside the format, not inside it", () => {
-    const config = outputConfigFor(schema);
-    expect(Object.keys(config).sort()).toEqual(["effort", "format"]);
-    expect(config.effort).toBe(DEFAULT_EFFORT);
-    expect(config.format).not.toHaveProperty("effort");
+  it("asks for one object and no fence", () => {
+    const text = schemaInstruction(schema).toLowerCase();
+    expect(text).toContain("one json object");
+    expect(text).toContain("no code fence");
+  });
+
+  it("insists every required property is honoured", () => {
+    expect(schemaInstruction(schema).toLowerCase()).toContain("required");
   });
 });

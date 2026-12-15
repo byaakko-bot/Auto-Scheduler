@@ -57,21 +57,36 @@ export interface AiProvider {
 
 
 /**
- * The `format` object for a schema-constrained response.
+ * Ask for the schema in words, because the API will not compile it.
  *
- * Exactly a type and a schema. It once also carried the schema's name, which
- * reads as harmless documentation and is not: the API answers
- * "output_config.format.name: Extra inputs are not permitted" and the request
- * dies before the model sees it. Anything added here must be a field the
- * documented format object accepts.
+ * This extraction reads eighteen fields, each carrying a value, a confidence
+ * and the words it was read from: 21 objects and 100 properties, which the
+ * API refuses to turn into a grammar - "The compiled grammar is too large".
+ * Shrinking it enough to fit would mean giving up either the per-field
+ * provenance or the distinction between a number that is absent and one that
+ * is zero, and those two are the feature.
+ *
+ * So the shape is stated in the prompt and enforced after the fact by the Zod
+ * validator in schema.ts, which already checked every reply - types, enums,
+ * nullability - when the grammar was also doing it. What is lost is that the
+ * tokens are no longer constrained as they are generated, so a reply can now
+ * arrive malformed; that is caught, reported and never repaired into a
+ * half-filled form.
  */
-export function jsonSchemaFormat(schema: Record<string, unknown>) {
-  return { type: "json_schema" as const, schema };
+export function schemaInstruction(schema: unknown): string {
+  return [
+    "Reply with one JSON object and nothing else: no prose before or after it, no code fence.",
+    "It must match this JSON Schema exactly, including every required property:",
+    JSON.stringify(schema),
+  ].join("\n");
 }
 
-/** Effort sits beside the format, not inside it. */
-export function outputConfigFor(schema: Record<string, unknown>) {
-  return { effort: DEFAULT_EFFORT, format: jsonSchemaFormat(schema) };
+/**
+ * Effort only. A `format` here is what the API could not compile, and a
+ * `name` beside it is rejected outright as an unrecognised field.
+ */
+export function outputConfigFor() {
+  return { effort: DEFAULT_EFFORT };
 }
 
 export class MissingApiKeyError extends Error {
@@ -136,10 +151,8 @@ class AnthropicProvider implements AiProvider {
       // A refused extraction should fall back rather than simply fail: the
       // user is waiting on a form, not on this model in particular.
       fallbacks: "default",
-      output_config: outputConfigFor(
-        request.jsonSchema as Record<string, unknown>
-      ),
-      system: request.system,
+      output_config: outputConfigFor(),
+      system: `${request.system}\n\n${schemaInstruction(request.jsonSchema)}`,
       messages: [{ role: "user", content }],
     });
 
