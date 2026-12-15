@@ -80,6 +80,36 @@ export const SCHEDULE_CRITICAL_FIELDS: ExtractionFieldName[] = [
   "startDate",
 ];
 
+/**
+ * Read the JSON object out of a model reply.
+ *
+ * The API no longer constrains the response to the schema - it could not
+ * compile one this size into a grammar - so the reply is ordinary text that
+ * should contain an object. Usually it is exactly the object; sometimes it is
+ * fenced, or preceded by a sentence. Both are read. Nothing is repaired: a
+ * truncated object throws, because a half-read bill of quantities must not
+ * become a half-filled form.
+ */
+export function parseJsonReply(reply: string): unknown {
+  const text = reply.trim();
+  const fenced = text.match(/```(?:json)?\s*\n?([\s\S]*?)```/);
+  const candidate = (fenced ? fenced[1] : text).trim();
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start === -1 || end <= start) {
+    throw new ExtractionFailedError(
+      "The model's reply was not readable. Try again, or fill the form in by hand."
+    );
+  }
+  try {
+    return JSON.parse(candidate.slice(start, end + 1));
+  } catch {
+    throw new ExtractionFailedError(
+      "The model's reply was not readable. Try again, or fill the form in by hand."
+    );
+  }
+}
+
 export async function extractProject(
   provider: AiProvider,
   input: { description?: string; document?: AiDocument }
@@ -104,14 +134,7 @@ export async function extractProject(
     );
   }
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(result.json);
-  } catch {
-    throw new ExtractionFailedError(
-      "The model's reply was not readable. Try again, or fill the form in by hand."
-    );
-  }
+  const parsed = parseJsonReply(result.json);
 
   const checked = extractionSchema.safeParse(parsed);
   if (!checked.success) {
