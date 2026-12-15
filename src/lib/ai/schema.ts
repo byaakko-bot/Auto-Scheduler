@@ -135,8 +135,16 @@ export function extractionJsonSchema() {
     valued({ type: ["integer", "null"] }, description);
   const s = (description: string) =>
     valued({ type: ["string", "null"] }, description);
+  // A nullable enum is a union, not a multi-typed enum. Written as
+  // `{type: ["string","null"], enum: [...values, null]}` the API's schema
+  // compiler rejects the whole request before the model reads anything:
+  // "Enum value 'RESIDENTIAL_APARTMENT' does not match declared type
+  // '['string','null']'". anyOf is in the documented subset; this is not.
   const e = (values: readonly string[], description: string) =>
-    valued({ type: ["string", "null"], enum: [...values, null] }, description);
+    valued(
+      { anyOf: [{ type: "string", enum: [...values] }, { type: "null" }] },
+      description
+    );
 
   return {
     type: "object",
