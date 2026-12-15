@@ -6,6 +6,7 @@ import {
   defaultPerLocation,
   deriveLocations,
 } from "../locations";
+import { ASTANA } from "../weather";
 import type { ProjectInputs } from "../types";
 
 const stack = (over: Partial<ProjectInputs> = {}): ProjectInputs => ({
@@ -171,5 +172,24 @@ describe("floor-by-floor is the default for a stack", () => {
   it("still obeys an explicit no", () => {
     const s = generateSchedule(stack({ perLocation: false }));
     expect(s.tasks.some((t) => /-L\d+$/.test(t.code))).toBe(false);
+  });
+});
+
+describe("the weather summary separates gang-days from programme days", () => {
+  // lostWorkingDays adds up every activity's allowance, and once floors run
+  // in parallel those are not all different days: an Astana 9-storey block
+  // reported 272 lost days against a 520-day programme - more than half the
+  // job, which is not what happened. The days that moved the handover date
+  // are the ones on critical activities.
+  it("reports fewer critical days than gang-days on a parallel stack", () => {
+    const s = generateSchedule({ ...stack(), climate: ASTANA });
+    const w = s.weather!;
+    expect(w.lostWorkingDays).toBeGreaterThan(0);
+    expect(w.lostOnCriticalPath).toBeGreaterThan(0);
+    expect(w.lostOnCriticalPath).toBeLessThan(w.lostWorkingDays);
+    // And the programme-level figure has to be physically possible.
+    expect(w.lostOnCriticalPath).toBeLessThanOrEqual(
+      s.projectDurationWorkingDays
+    );
   });
 });

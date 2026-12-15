@@ -106,12 +106,37 @@ export function mergedConstraint(
 
 /**
  * The climate's cost to a programme, summarised from the activities it moved.
+ *
+ * Two different figures, because they answer two different questions and
+ * conflating them overstates the damage badly once work runs in parallel.
+ *
+ * `lostWorkingDays` adds up every activity's allowance. That is a RESOURCE
+ * figure - what the winter costs in gang-days across the job - and its days
+ * are not all different days. On a stack scheduled floor by floor, nine
+ * floors of trades sit in the same winter at once, so an Astana 9-storey
+ * block reported 272 lost days against a 520-day programme: more than half
+ * the job, which is not what happened.
+ *
+ * `lostOnCriticalPath` adds up only the allowances on critical activities.
+ * Those are the days that actually moved the handover date, which is the
+ * question a planner is asking when they look at this panel.
  */
 function weatherSummary(
-  tasks: { code: string; weatherDelayDays?: number; durationBasis?: string }[]
-): { deferredTasks: number; lostWorkingDays: number; worstTaskCode?: string } {
+  tasks: {
+    code: string;
+    weatherDelayDays?: number;
+    durationBasis?: string;
+    isCritical?: boolean;
+  }[]
+): {
+  deferredTasks: number;
+  lostWorkingDays: number;
+  lostOnCriticalPath: number;
+  worstTaskCode?: string;
+} {
   let deferredTasks = 0;
   let lostWorkingDays = 0;
+  let lostOnCriticalPath = 0;
   let worstTaskCode: string | undefined;
   let worst = 0;
 
@@ -119,13 +144,14 @@ function weatherSummary(
     if ((t.durationBasis ?? "").includes("waits for a month")) deferredTasks++;
     const lost = t.weatherDelayDays ?? 0;
     lostWorkingDays += lost;
+    if (t.isCritical) lostOnCriticalPath += lost;
     if (lost > worst) {
       worst = lost;
       worstTaskCode = t.code;
     }
   }
 
-  return { deferredTasks, lostWorkingDays, worstTaskCode };
+  return { deferredTasks, lostWorkingDays, lostOnCriticalPath, worstTaskCode };
 }
 
 // The ScheduleEngine is pure: it accepts inputs and returns a fully-dated,
@@ -489,7 +515,10 @@ export class ScheduleEngine {
     return {
       tasks,
       projectDurationWorkingDays: result.projectDuration,
-      weather: weatherSummary(withDurations),
+      // `tasks`, not `withDurations`: criticality is only known after the
+      // solve, and summarising the pre-solve list left lostOnCriticalPath at
+      // zero on every project.
+      weather: weatherSummary(tasks),
       projectEndDate,
       criticalPathCodes: tasks.filter((t) => t.isCritical).map((t) => t.code),
       criticalPaths: result.criticalPaths,

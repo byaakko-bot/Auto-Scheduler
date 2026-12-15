@@ -331,7 +331,10 @@ export interface GeneratedSchedule {
     /** Activities held back until a month their trade can work in. */
     deferredTasks: number;
     /** Working days inside activity spans that cannot be worked. */
+    /** Gang-days lost across every activity. Not all different days. */
     lostWorkingDays: number;
+    /** Of those, the ones that moved the handover date. */
+    lostOnCriticalPath: number;
     /** The activity that loses the most, for the headline. */
     worstTaskCode?: string;
   };
