@@ -639,6 +639,16 @@ export function consentWorkingDays(
 
 export const NORMATIVE_VALUES: NormativeValue[] = [
   {
+    code: "NORM_SHIFT_BASIS",
+    value: "main machines 2 shifts, other works averaging 1.5",
+    what: "The shift intensity the tabulated durations already assume. Load-bearing for reading the norm harness: the engine's rates are single-shift, so a single-shift programme should measure ABOVE 1.0 against this table, and the residual 1.11-1.43x is consistent with this basis rather than evidence of a modelling error.",
+    source:
+      "СНиП 1.04.03-85* Общие положения cl. 19: «выполнение строительно-монтажных работ основными строительными машинами в две смены, а остальных работ - в среднем в 1,5 смены». The Soviet parent of СП РК 1.03-102-2014*, whose cl. 5.3 shift coefficients reproduce it",
+    country: "Kazakhstan / USSR",
+    kind: "NORMATIVE",
+    status: NORMATIVE_STATUS,
+  },
+  {
     code: "ASTANA_CLIMATE",
     value: ASTANA_MONTHLY_MEAN_C.join(", "),
     what: "Astana monthly mean temperature, °C.",

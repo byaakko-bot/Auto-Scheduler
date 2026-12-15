@@ -42,7 +42,6 @@ interface FormState {
   numberOfUnits: number;
   numberOfBasements: number;
   numberOfBuildings: number;
-  perLocation: boolean;
   moduleCount: number;
   startDate: string;
   targetEndDate: string;
@@ -73,7 +72,6 @@ const initial: FormState = {
   // which is the first bug this engine work set out to fix.
   numberOfBasements: 0,
   numberOfBuildings: 1,
-  perLocation: false,
   moduleCount: 0,
   startDate: new Date().toISOString().slice(0, 10),
   targetEndDate: "",
@@ -174,7 +172,6 @@ export default function NewProjectWizard() {
           numberOfUnits: Number(form.numberOfUnits) || null,
           numberOfBasements: Number(form.numberOfBasements) || 0,
           numberOfBuildings: Number(form.numberOfBuildings) || 1,
-          perLocation: form.perLocation,
           moduleCount: Number(form.moduleCount) || null,
           startDate: form.startDate,
           targetEndDate: form.targetEndDate || null,

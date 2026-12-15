@@ -439,3 +439,108 @@ The cure table is keyed on the concrete's **surface** temperature and is being
 fed the month's **mean air** temperature, which overstates the penalty. It is
 left high rather than tuned, because no source gives an air-to-surface offset;
 see the comment on `COLD_CURE_FACTOR`.
+
+---
+
+## 7. The norm gap, resolved (2026-12-15)
+
+The engine measured **1.70–2.12×** the norm across all eight Табл. Б.5.1.1
+rows. It now measures **1.11–1.43×** (mean 1.25). Nothing about any
+productivity rate changed.
+
+### The diagnosis came from comparing leg by leg, not in total
+
+The norm publishes each duration split into four sequential legs. Compared
+that way, the "1.9× gap" turned out not to exist as a general fact:
+
+| row | total | prep | below | above | **finishing** |
+|---|---|---|---|---|---|
+| 9st 4,000 monolithic | 2.04× | 0.92× | 0.82× | 1.17× | **11.37×** |
+| 9st 4,000 large-block | 2.12× | 0.92× | 0.82× | 0.65× | **8.05×** |
+| 9st 4,000 brick | 1.70× | 0.46× | 0.82× | 1.12× | **7.82×** |
+| 5st 7,000 monolithic | 1.93× | 0.95× | 1.31× | 0.60× | **12.65×** |
+| 5st 7,000 brick | 1.74× | 0.95× | 1.31× | 0.59× | **8.59×** |
+
+Three of the four legs were already right. **A blanket correction factor —
+the fix that was refused on principle — would have broken them.** That is the
+clearest vindication of the rule against silently inventing rates that this
+project has produced.
+
+### The cause was sequencing
+
+Every internal trade hung off a building-wide finish-to-start link to the
+topped-out frame (`PA1 ← ST2:FS`, then `PL1 ← PA1`, `SC1 ← PA1`,
+`FN1 ← SC1/PL1`). No internal work could begin until the **last** storey was
+cast, and each following trade then waited for the whole building again. On a
+9-storey block nothing internal started until working day 211 of 372.
+
+A real multi-storey block runs those trades as a flow up the floors. The
+engine already had the mechanism — per-location scheduling — and it is now the
+default for a stack of three or more storeys (`defaultPerLocation`).
+
+Independent support from a figure already in hand: the norm's own задел
+K-curve for the 5,000 m² brick row is **11 · 26 · 42 · 58 · 73 · 88 · 100%** —
+about 15 points of cost every month from first to last. A programme that
+topped out and only then began finishing could not produce a straight line; it
+would be visibly back-loaded.
+
+### Two bugs had to be fixed first, and the broken version scored *better*
+
+| Bug | Effect |
+|---|---|
+| The only inter-location link was the crew-return edge (`locations[index − crews]`). With four crews, four storeys were cast **simultaneously**, and nothing at all required storey 2 to follow storey 1. At nine crews the engine erected nine storeys in a day. | This scored **0.75–1.24×** against the norm — by building the tower out of order. With floor-below-first imposed it scores 1.11–1.43×. Those are the honest numbers, and they are worse. |
+| `EARTHWORKS`, `FOUNDATIONS` and `ROOF` were copied to every floor, each copy carrying the **whole building's** quantity (below-ground quantities come from the footprint, not the location's floor area). | Nine excavations, nine foundations and nine roofs on a nine-storey block: 36 below-ground tasks and 153 working days where 4 tasks and 17 days are real. The below-ground leg measured *worse* per-location (1.74×) than flat (0.82×). |
+
+A schedule that matches the norm by building floor 4 before floor 1 is not
+calibrated, it is wrong twice. Nothing in the test suite asserted stacking
+order; it does now.
+
+### Correction: the two-shift hypothesis is CONFIRMED, not refuted
+
+An earlier note in `normativeHarness.test.ts` offered the shift basis as a
+candidate explanation, and the leg-by-leg data was read here as refuting it,
+on the grounds that a shift mismatch would show up uniformly across all four
+legs. **That reasoning was wrong and the clause says so plainly.**
+СНиП 1.04.03-85* (Общие положения, cl. 19), the Soviet parent of this table,
+was read verbatim:
+
+> «выполнение строительно-монтажных работ основными строительными машинами в
+> две смены, а остальных работ — в среднем в 1,5 смены»
+
+Main machines on **two** shifts, other works averaging **1.5**. The engine's
+rates are single-shift. A single-shift programme measured against this table
+*should* sit above 1.0, so the residual 1.11–1.43× is what the shift basis
+predicts rather than evidence of a remaining error.
+
+Read the residual as **consistent with** the shift basis, not as explained by
+it: proving the latter needs the shift split per trade, which the norm does
+not publish.
+
+### Also fixed, found on the way
+
+- **`cpmSolver` backward and free-float passes** took only the *first* link
+  between a pair of activities. A line-of-balance SS+FF pair therefore got its
+  float and criticality from source-file ordering: the same pair reported total
+  float 15 and "not critical" one way round, 0 and "critical" the other. Dates
+  were unaffected, which is why it was invisible.
+- **`recovery.ts`** looked its link up by predecessor id while iterating, so it
+  could mutate a different link than the one it was reporting on.
+- `STRUCTURE_CYCLE_DAYS_PER_FLOOR.PRECAST_CONCRETE` is **dead code** — it is
+  never reached for the precast network, because `CYCLE_RULES.PRECAST_CONCRETE`
+  keys ST3 and F2 and never falls through. Left in place and documented rather
+  than "fixed" by an edit that would do nothing.
+
+### Still open
+
+- The `Dependency` table is `@@unique([predecessorId, successorId])` with no
+  link type, so it **cannot store a line-of-balance SS+FF pair**. Latent today
+  (the current network contains no duplicate pairs) and a hard blocker on any
+  future flow encoding.
+- The 5-storey brick-versus-monolithic ordering now holds by **one working
+  day**. Recorded as a deliberate assertion so a flip is caught.
+- Existing projects keep their stored `perLocation` value. Multi-storey
+  projects created before this change still schedule building-wide and so
+  still carry the ~2× programme until someone opts in. Changing them
+  retroactively would invalidate approved baselines, so it is the owner's call.
+- `MIN_FLOORS_FOR_FLOW = 3`, `STACK_WIDE_PHASES` and `STACK_FLOWS_UPWARD` are
+  registered assumptions, not published figures.

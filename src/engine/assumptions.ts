@@ -350,9 +350,30 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
   },
   {
     code: "EARTHWORKS_PER_LOCATION",
-    value: "per location",
-    what: "Excavation is generated per house rather than once for the site.",
-    why: "Each house has its own dig and pad, so a gang moving between them is right. But bulk cut and fill across a sloping site is one shared operation, and this model cannot express the mix of the two.",
+    value: "per house, but once per stack",
+    what: "Excavation is generated per house on a BUILDING split, and once for the whole building on a FLOOR split.",
+    why: "Each house has its own dig and pad, so a gang moving between them is right. But bulk cut and fill across a sloping site is one shared operation, and this model cannot express the mix of the two. A nine-storey block has one dig, not nine - see STACK_WIDE_PHASES, which was added after per-floor copies were found carrying the whole building's quantity each.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "STACK_WIDE_PHASES",
+    value: "earthworks, foundations and roof are not divided by floor",
+    what: "Which phases stay single when a building is scheduled floor by floor.",
+    why: "A nine-storey block has one excavation, one foundation and one roof; splitting them by storey produced nine of each, and because below-ground quantities come from the building footprint rather than a location's floor area, every copy dug the whole basement. The judgement to draw the line at exactly these three is a modelling decision rather than a published rule - a planner building a stepped or terraced block with foundations at several levels would need it drawn differently.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "MIN_FLOORS_FOR_FLOW",
+    value: "3 storeys",
+    what: "How tall a stack must be before it is scheduled floor by floor by default.",
+    why: "A trade flow needs three zones to exist: one being worked by the leading trade, one by the trade behind it, one already finished. Measured against the Kazakh norm, splitting a 2-storey block moves it 1.26x -> 1.20x while raising the task count from 29 to 45; a 3-storey block moves 1.55x -> 1.31x and a 9-storey one 2.04x -> 1.32x. Three is where the accuracy starts to pay for the network it costs, which is a judgement about that trade-off and not a figure anybody publishes.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "STACK_FLOWS_UPWARD",
+    value: "every trade follows itself up the building, floor by floor",
+    what: "A per-floor copy of any activity waits for the same activity on the floor below.",
+    why: "For structure, envelope and roof this is gravity and not an assumption. For internal finishes it is a planning convention: a gang could legitimately work downwards from the top, or start in the middle, and some programmes do exactly that to get a show flat finished early. The engine applies one rule to all trades because it has no way to express the exception, and the conservative rule is the one that cannot produce a physically impossible programme.",
     status: ASSUMPTION_STATUS,
   },
   {

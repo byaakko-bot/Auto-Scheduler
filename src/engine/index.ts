@@ -15,6 +15,7 @@ import {
   detectResourceConflicts,
 } from "./resources";
 import {
+  defaultPerLocation,
   deriveLocations,
   expandForLocations,
   inputsForOneLocation,
@@ -299,7 +300,11 @@ export class ScheduleEngine {
     // while a location's foundations are sized from one house. Doing it once
     // with either set of inputs gets one of the two badly wrong.
     const plan = deriveLocations(this.inputs);
-    const expanding = this.inputs.perLocation === true && plan.locations.length > 1;
+    // Undefined means "nobody has said", and for a stack of three storeys or
+    // more the answer is yes - see defaultPerLocation. An explicit false still
+    // turns it off, so a planner who wants the summary network keeps it.
+    const wanted = this.inputs.perLocation ?? defaultPerLocation(plan);
+    const expanding = wanted && plan.locations.length > 1;
 
     let withDurations: ReturnType<typeof calculateTaskDurations>;
     if (expanding) {
