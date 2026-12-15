@@ -1,0 +1,291 @@
+import { describe, it, expect } from "vitest";
+import { METHOD_MODIFIERS, STRUCTURE_CYCLE_DAYS_PER_FLOOR } from "../constants";
+import { PHASE_COLD_RESPONSE, coldMonthFactor } from "../weather";
+import { DEFAULT_PRODUCTIVITY } from "../constants";
+import { BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL } from "../assumptions";
+import { applyNormCoefficient, normCoefficient } from "../durationCalculator";
+import { generateSchedule as generate } from "../index";
+import { LOW_RISE_COEFFICIENT } from "../normative";
+import type { ProjectInputs } from "../types";
+import { ENGINE_ASSUMPTIONS } from "../assumptions";
+import {
+  NORM_METHOD_FACTOR,
+  NORMATIVE_VALUES,
+  coldCureFactor,
+  consentWorkingDays,
+  consentProfileFor,
+  preparatoryWorkingDays,
+  siteCoefficient,
+  SITE_COEFFICIENT,
+} from "../normative";
+
+describe("method factors agree with the norm", () => {
+  // The headline defect. The engine booked load-bearing masonry at 0.85 -
+  // FASTER than in-situ concrete. Табл. Б.5.1.1 puts brick and small blocks
+  // at 1.125 (9-storey, 4,000 m²) and 1.10 (5-storey, 7,000 m²), and the
+  // Soviet parent table at 1.00. Nothing anywhere supports 0.85.
+  it("does not claim masonry is faster than reinforced concrete", () => {
+    expect(
+      METHOD_MODIFIERS.MASONRY_BLOCKWORK.structureDurationFactor
+    ).toBeGreaterThanOrEqual(
+      METHOD_MODIFIERS.REINFORCED_CONCRETE.structureDurationFactor
+    );
+    expect(METHOD_MODIFIERS.MASONRY_BLOCKWORK.structureDurationFactor).toBe(
+      NORM_METHOD_FACTOR.MASONRY
+    );
+  });
+
+  // AAC blocks in this engine mean an RC frame with AAC infill - the comment
+  // on STRUCTURE_CYCLE_DAYS_PER_FLOOR says so. The frame is monolithic, so
+  // the structural leg is the monolithic one; the infill is ENVELOPE.
+  it("treats an RC frame with AAC infill as an RC frame", () => {
+    expect(METHOD_MODIFIERS.AAC_BLOCKS.structureDurationFactor).toBe(
+      NORM_METHOD_FACTOR.MONOLITHIC
+    );
+  });
+
+  // Corroborated twice over, so deliberately left alone: volumetric-block is
+  // 0.40 on the norm's above-ground leg, and German EFH prefab-to-
+  // conventional runs 0.64-0.77, which brackets precast at 0.65.
+  it("leaves the corroborated factors where they are", () => {
+    expect(METHOD_MODIFIERS.MODULAR.structureDurationFactor).toBe(0.5);
+    expect(METHOD_MODIFIERS.PRECAST_CONCRETE.structureDurationFactor).toBe(0.65);
+  });
+});
+
+describe("the engine keeps its own promise about traceable origins", () => {
+  const codes = new Set([
+    ...ENGINE_ASSUMPTIONS.map((a) => a.code),
+    ...NORMATIVE_VALUES.map((n) => n.code),
+  ]);
+
+  // These two drive every structural duration in the product and lived in
+  // constants.ts, registered nowhere. The file header promises that "no
+  // duration may appear in a schedule without a traceable origin"; for the
+  // method factors that promise was not being kept.
+  it.each(["METHOD_MODIFIERS", "STRUCTURE_CYCLE_DAYS_PER_FLOOR"])(
+    "registers %s",
+    (code) => {
+      expect(codes.has(code)).toBe(true);
+    }
+  );
+
+  it("registers every method and every cycle, so none can be added silently", () => {
+    const methods = Object.keys(METHOD_MODIFIERS).sort();
+    expect(Object.keys(STRUCTURE_CYCLE_DAYS_PER_FLOOR).sort()).toEqual(methods);
+  });
+});
+
+describe("cure time lengthens in the cold", () => {
+  it("is flat in summer and roughly triples at +5 °C", () => {
+    expect(coldCureFactor(20)).toBe(1);
+    expect(coldCureFactor(0)).toBeGreaterThanOrEqual(2.5);
+    expect(coldCureFactor(-14.5)).toBe(3);
+  });
+});
+
+describe("consent is country-specific and keeps its units", () => {
+  // The engine carried one global 63-calendar-day consent for Astana, Tbilisi
+  // and Berlin alike - which its own comment admitted differ by months.
+  it("gives the three countries three different answers", () => {
+    const kz = consentWorkingDays(consentProfileFor("Kazakhstan")!, 5);
+    const ge = consentWorkingDays(consentProfileFor("Georgia")!, 5);
+    const de = consentWorkingDays(consentProfileFor("Germany")!, 5);
+    expect(new Set([kz, ge, de]).size).toBe(3);
+    expect(de).toBeGreaterThan(kz);
+  });
+
+  // Kazakh and Georgian statutory periods are quoted in WORKING days. Putting
+  // them through the calendar conversion shortens them: 10 wd becomes 8.
+  it("does not shrink a working-day period by converting it", () => {
+    const profile = consentProfileFor("Georgia")!;
+    const working = profile.legs.filter((l) => l.unit === "working");
+    expect(working.length).toBe(profile.legs.length);
+    // Sequential legs, so the total is their sum, unchanged by the week.
+    const sum = working.reduce((n, l) => n + l.days, 0);
+    expect(consentWorkingDays(profile, 5)).toBe(sum);
+    expect(consentWorkingDays(profile, 6)).toBe(sum);
+  });
+
+  it("does not sum legs that run alongside each other", () => {
+    const kz = consentProfileFor("Kazakhstan")!;
+    const naive = kz.legs.reduce((n, l) => n + l.days, 0);
+    expect(consentWorkingDays(kz, 5)).toBeLessThan(naive);
+  });
+
+  it("keeps Germany's observed figures as a bracket, never an average", () => {
+    const de = consentProfileFor("Germany")!;
+    expect(de.observedBracketDays).toBeDefined();
+    expect(de.observedBracketDays!.low).toBe(45);
+    expect(de.observedBracketDays!.high).toBe(233);
+  });
+});
+
+describe("Kazakh duration coefficients", () => {
+  // cl. 4.13: where several apply, only ONE may be used. Multiplying them is
+  // exactly what an engine does by default.
+  it("never multiplies site coefficients together", () => {
+    const all = siteCoefficient({
+      constrained: true,
+      mountain: true,
+      desert: true,
+      seismic: true,
+    });
+    expect(all).toBe(SITE_COEFFICIENT.MOUNTAIN_MAX);
+    expect(all).toBeLessThan(
+      SITE_COEFFICIENT.CONSTRAINED *
+        SITE_COEFFICIENT.MOUNTAIN_MAX *
+        SITE_COEFFICIENT.DESERT *
+        SITE_COEFFICIENT.SEISMIC
+    );
+  });
+
+  it("applies the seismic coefficient Almaty actually attracts", () => {
+    expect(siteCoefficient({ seismic: true })).toBe(1.05);
+    expect(siteCoefficient({})).toBe(1);
+  });
+});
+
+describe("the preparatory period scales with the object", () => {
+  // A flat 7 working days is roughly right for a small block and wrong by a
+  // factor of nine for a school: the norm gives 3 months of prep for 900
+  // pupils against half a month for a 9-storey block.
+  it("is far longer for a school than for a block of flats", () => {
+    expect(preparatoryWorkingDays(4000, false)).toBeLessThan(
+      preparatoryWorkingDays(8000, true)
+    );
+    expect(preparatoryWorkingDays(8000, true)).toBeGreaterThanOrEqual(60);
+  });
+});
+
+describe("the winter penalty is a cure, not a surcharge", () => {
+  it("stretches a concrete frame by the cure table, not a flat factor", () => {
+    const frame = PHASE_COLD_RESPONSE.STRUCTURE;
+    // Summer: untouched.
+    expect(coldMonthFactor(20, frame)).toBe(1);
+    // At +5 °C seven tenths of the cycle is cure and the cure roughly
+    // triples, so the month runs at about twice its summer length - not the
+    // 1.25 a flat surcharge would have charged, and not a standstill either.
+    expect(coldMonthFactor(0, frame)).toBeGreaterThan(1.9);
+    expect(coldMonthFactor(-14.5, frame)).toBeCloseTo(0.3 + 0.7 * 3, 5);
+  });
+
+  it("charges masonry a flat protection surcharge instead", () => {
+    // No cure share: protection costs a surcharge, not a cure.
+    const masonry = PHASE_COLD_RESPONSE.ENVELOPE;
+    expect(masonry.cureShare).toBeUndefined();
+    expect(coldMonthFactor(0, masonry)).toBe(masonry.measuresFactor);
+  });
+
+  it("charges the winter once, not twice", () => {
+    // The cure stretch lives here and nowhere else. If it were applied inside
+    // the floor cycle as well, the same winter would be paid for twice - the
+    // double-count the ARH research warned about explicitly.
+    expect(STRUCTURE_CYCLE_DAYS_PER_FLOOR.REINFORCED_CONCRETE).toBe(10);
+  });
+});
+
+describe("coefficients cannot overrule physics or scope", () => {
+  const base: ProjectInputs = {
+    totalAreaSqm: 1560,
+    numberOfFloors: 2,
+    numberOfUnits: 12,
+    numberOfBasements: 1,
+    crewSize: 4,
+    crews: 1,
+    productivityRates: DEFAULT_PRODUCTIVITY,
+    constructionMethod: "REINFORCED_CONCRETE",
+    buildingType: "RESIDENTIAL_HOUSE",
+    startDate: new Date("2027-04-01"),
+    workingDaysPerWeek: 5,
+  };
+
+  // Curing is chemistry. No coefficient for low-rise construction, shift
+  // working or terrain makes concrete reach striking strength sooner, so the
+  // coefficient scales the labour-driven duration and the cycle floor is
+  // re-imposed after it. Applied the other way round it turned a 10-day
+  // basement-wall cure into 7 - caught by phase1's regression test.
+  it("never cuts through a curing floor", () => {
+    const withCoefficients = applyNormCoefficient("FOUNDATIONS", 10, base);
+    expect(withCoefficients.days).toBeLessThan(10);
+    const schedule = generate({ ...base, numberOfBasements: 1 });
+    const f2 = schedule.tasks.find((t) => t.code === "F2");
+    expect(f2!.durationDays).toBe(BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL);
+  });
+
+  // СП РК 1.03-102-2014 is Part II of the norms - non-industrial objects -
+  // and cl. 9.1 sits in its housing section. A single-storey factory reads as
+  // "up to four storeys" but is not what the clause governs.
+  it("withholds the low-rise coefficient from an industrial building", () => {
+    const house = normCoefficient(base);
+    const factory = normCoefficient({
+      ...base,
+      buildingType: "INDUSTRIAL_WAREHOUSE",
+    });
+    expect(house).toBe(LOW_RISE_COEFFICIENT);
+    expect(factory).toBe(1);
+  });
+
+  it("withholds it from a tower, which is what the storey test is for", () => {
+    expect(normCoefficient({ ...base, numberOfFloors: 9 })).toBe(1);
+  });
+
+  // An authority's review clock does not shorten because the site went to
+  // three shifts, and a window supplier's order book does not lengthen
+  // because the site is in a seismic zone.
+  it("leaves consent and procurement out of the coefficients", () => {
+    for (const phase of ["PERMITS", "PROCUREMENT", "DESIGN"]) {
+      expect(applyNormCoefficient(phase, 40, base).days).toBe(40);
+    }
+  });
+
+  it("explains itself in the duration basis rather than just shortening", () => {
+    const note = applyNormCoefficient("STRUCTURE", 100, {
+      ...base,
+      siteConditions: { seismic: true },
+      shiftPattern: "THREE_SHIFT",
+    }).note;
+    expect(note).toMatch(/9\.1\.3/);
+    expect(note).toMatch(/4\.8-4\.11/);
+    expect(note).toMatch(/5\.3/);
+    expect(note).toMatch(/only one such coefficient may apply/);
+  });
+});
+
+describe("consent and site setup reach the schedule", () => {
+  const base: ProjectInputs = {
+    totalAreaSqm: 8000,
+    numberOfFloors: 9,
+    numberOfUnits: 96,
+    numberOfBasements: 0,
+    crewSize: 4,
+    crews: 2,
+    productivityRates: DEFAULT_PRODUCTIVITY,
+    constructionMethod: "REINFORCED_CONCRETE",
+    buildingType: "RESIDENTIAL_APARTMENT",
+    startDate: new Date("2027-04-01"),
+    workingDaysPerWeek: 5,
+  };
+
+  const permitDays = (inputs: ProjectInputs) =>
+    generate(inputs).tasks.find((t) => t.code === "P1")!.durationDays;
+
+  it("gives a Kazakh and a German project different consent periods", () => {
+    const kz = permitDays({ ...base, country: "Kazakhstan" });
+    const de = permitDays({ ...base, country: "Germany" });
+    expect(de).toBeGreaterThan(kz);
+  });
+
+  it("still lets a stated consent period win over the country default", () => {
+    expect(permitDays({ ...base, country: "Germany", permitWeeks: 2 })).toBe(10);
+  });
+
+  it("gives a school far more site setup than a block of flats", () => {
+    const flats = generate(base).tasks.find((t) => t.code === "S1")!;
+    const school = generate({ ...base, buildingType: "EDUCATION" }).tasks.find(
+      (t) => t.code === "S1"
+    )!;
+    expect(flats.durationDays).toBeLessThan(school.durationDays);
+    expect(school.durationDays).toBeGreaterThanOrEqual(60);
+  });
+});

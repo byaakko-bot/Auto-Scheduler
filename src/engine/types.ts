@@ -141,6 +141,33 @@ export interface ProjectInputs {
   workingHoursPerDay?: number;
   holidays?: Date[];
   permitWeeks?: number;
+  /**
+   * Country, for the statutory consent profile and the holiday calendar.
+   *
+   * Consent is not a global constant. The engine used to apply 63 calendar
+   * days to Astana, Tbilisi and Berlin alike; Germany's observed
+   * receipt-to-permit in a large city is 233 days.
+   */
+  country?: string;
+  /**
+   * Site and terrain conditions, per СП РК 1.03-101-2013* cl. 4.8-4.11. Only
+   * one of these may raise the duration - see `siteCoefficient`.
+   */
+  siteConditions?: {
+    /** Constrained or dense urban site, or a heritage setting. */
+    constrained?: boolean;
+    /** At or above 1,500 m. */
+    mountain?: boolean;
+    desert?: boolean;
+    /** Seismicity 7 or above. True for Almaty. */
+    seismic?: boolean;
+  };
+  /**
+   * Shift working. The norm's tabulated durations already assume main
+   * machines on two shifts, so this is not a 1x/2x/3x lever: moving
+   * everything to two shifts earns 10% and to three shifts 20%.
+   */
+  shiftPattern?: "BASELINE" | "TWO_SHIFT" | "THREE_SHIFT";
   nearCriticalThreshold?: number;
   watchThreshold?: number;
   /**

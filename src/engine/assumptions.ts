@@ -190,6 +190,21 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     status: ASSUMPTION_STATUS,
   },
   {
+    code: "METHOD_MODIFIERS",
+    value:
+      "steel 0.70, AAC panels 0.75, hybrid 0.72 unsourced; float buffers 8-20% all unsourced",
+    what: "Structure duration and float buffer by construction method.",
+    why: "Lived in constants.ts and was registered nowhere, so the engine's promise that no duration appears without a traceable origin was not kept for the figures driving every structural activity. Masonry and AAC blocks are now sourced to СП РК 1.03-102-2014* Табл. Б.5.1.1 (see NORMATIVE_VALUES); precast, modular and timber are corroborated; these three are not, and no float buffer is.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "STRUCTURE_CYCLE_DAYS_PER_FLOOR",
+    value: "RC 10 days per floor, down to modular 3",
+    what: "Irreducible formwork-rebar-pour-cure-strike cycle per storey.",
+    why: "Entirely unsourced, and registered nowhere until now. The cure component is the part that matters and it is no longer flat: COLD_CURE_FACTOR lengthens it in winter from the DIN minimum-curing table and Astana distripping practice. The base cycle itself still needs a planner.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
     code: "PERMIT_HOLIDAYS_IGNORED",
     value: "public holidays excluded",
     what: "Calendar-to-working-day conversion counts only the working week, not public holidays.",

@@ -94,6 +94,19 @@ export interface ColdRegime {
   measuresFactor: number;
   stopBelowC: number | null;
   source: string;
+  /**
+   * Fraction of this trade's time that is curing rather than working.
+   *
+   * Where it is set, the cold penalty is computed from the cure table instead
+   * of the flat `measuresFactor`, because curing is the part of concrete work
+   * that actually stretches in winter - the pouring itself does not take
+   * three times as long, the waiting does.
+   *
+   * Set from the engine's own cycle composition: the 10-day RC floor cycle in
+   * `constants.ts` is formwork, rebar, pour, a 7-day cure and a strike, so
+   * seven tenths of it is cure. DERIVED, not published.
+   */
+  cureShare?: number;
 }
 
 export const COLD_REGIME: Record<string, ColdRegime> = {
@@ -102,15 +115,18 @@ export const COLD_REGIME: Record<string, ColdRegime> = {
   // prices them rather than forbidding them. The penalty is the cure, which
   // is applied separately and more precisely by COLD_CURE_FACTOR below; the
   // factor here covers the placing and protection work around it.
+  // Foundations cycle less than a frame does, so less of the time is cure.
   FOUNDATIONS: {
     measuresBelowC: 5,
     measuresFactor: 1.25,
+    cureShare: 0.5,
     stopBelowC: null,
     source: "VDZ Zement-Merkblatt B 21 Tafel 1; ACI 306R-16 cl. 1.1; МДС 12-48.2009",
   },
   STRUCTURE: {
     measuresBelowC: 5,
     measuresFactor: 1.25,
+    cureShare: 0.7,
     stopBelowC: null,
     source: "VDZ Zement-Merkblatt B 21 Tafel 1; ACI 306R-16 cl. 1.1; МДС 12-48.2009",
   },
@@ -166,6 +182,28 @@ export const COLD_CURE_FACTOR: { aboveC: number; factor: number }[] = [
   { aboveC: 5, factor: 2.5 }, // 3-15 day row
   { aboveC: -Infinity, factor: 3.0 }, // Astana: 10-14 days against 3-4
 ];
+
+/**
+ * How much longer one month's work takes, all in.
+ *
+ * Where the trade carries a cure share, the stretch comes from the cure table
+ * applied to that share; the rest of the work is unaffected. A frame at
+ * +5 °C therefore runs at 0.3 + 0.7 x 2.5 = 2.05 times its summer rhythm,
+ * which is the shape Astana practice describes - roughly a third of summer
+ * speed at worst, not a standstill.
+ *
+ * Where it does not, the flat measures factor applies: masonry protection and
+ * membrane work cost a surcharge, not a cure.
+ *
+ * Deliberately ONE mechanism, not two. Applying the cure stretch inside the
+ * floor cycle as well as here would charge the same winter twice.
+ */
+export function coldMonthFactor(meanC: number, regime: ColdRegime): number {
+  if (meanC >= regime.measuresBelowC) return 1;
+  if (regime.cureShare === undefined) return regime.measuresFactor;
+  const share = regime.cureShare;
+  return 1 - share + share * coldCureFactor(meanC);
+}
 
 /** Cure-time multiplier for a month at this mean temperature. */
 export function coldCureFactor(meanC: number): number {
@@ -238,6 +276,13 @@ export function siteCoefficient(conditions: {
  * Low-rise and rural coefficient: buildings up to four storeys inclusive in
  * towns and urban settlements, and rural housing without farm outbuildings.
  * СП РК 1.03-102-2014* cl. 9.1.3-9.1.4.
+ *
+ * RESIDENTIAL ONLY. СП РК 1.03-102-2014 is Part II of the duration norms -
+ * non-industrial objects - and cl. 9.1 sits in its housing section. A
+ * single-storey factory is "up to four storeys" on a literal reading and is
+ * not what the clause governs; applying it there cut a Werhahn-style
+ * industrial programme by 30% on a misread scope, which is precisely the
+ * class of error the source verification was built to catch.
  */
 export const LOW_RISE_COEFFICIENT = 0.7;
 export const LOW_RISE_MAX_FLOORS = 4;

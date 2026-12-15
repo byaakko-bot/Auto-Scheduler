@@ -19,10 +19,16 @@ import {
   ASTANA_MONTHLY_MEAN_C,
   COLD_REGIME,
   coldCureFactor,
+  coldMonthFactor,
   type ColdRegime,
 } from "./normative";
 
-export { ASTANA_MONTHLY_MEAN_C, ALMATY_MONTHLY_MEAN_C, coldCureFactor };
+export {
+  ASTANA_MONTHLY_MEAN_C,
+  ALMATY_MONTHLY_MEAN_C,
+  coldCureFactor,
+  coldMonthFactor,
+};
 
 export interface Climate {
   name: string;
@@ -182,7 +188,7 @@ export function coldPenaltyDays(
     if (response.stopBelowC !== null && mean < response.stopBelowC) {
       lost += 1;
     } else if (mean < response.measuresBelowC) {
-      lost += response.measuresFactor - 1;
+      lost += coldMonthFactor(mean, response) - 1;
     }
   }
   return lost;

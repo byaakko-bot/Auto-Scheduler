@@ -16,6 +16,15 @@ import {
   cycleSequences,
   type CycleGeometry,
 } from "./constants";
+import {
+  LOW_RISE_COEFFICIENT,
+  LOW_RISE_MAX_FLOORS,
+  SHIFT_COEFFICIENT,
+  consentProfileFor,
+  consentWorkingDays,
+  preparatoryWorkingDays,
+  siteCoefficient,
+} from "./normative";
 import { buildRateLookup, durationFor } from "./productivity";
 import type { TemplateName } from "./templateSelector";
 import { takeoff } from "./quantities";
@@ -45,6 +54,112 @@ function perimeter(totalAreaSqm: number, numberOfFloors: number): number {
   return side * 4;
 }
 
+/**
+ * Which phases the Kazakh duration coefficients act on.
+ *
+ * The norm applies its coefficients to a whole tabulated duration. This
+ * engine derives duration from quantities instead, so the coefficients are
+ * applied to the physical site work they describe and withheld from the legs
+ * they say nothing about: an authority's review clock does not shorten
+ * because the site went to three shifts, and a window supplier's order book
+ * does not lengthen because the site is in a seismic zone.
+ */
+const NORM_COEFFICIENT_PHASES = new Set([
+  "SITE_PREP",
+  "EARTHWORKS",
+  "FOUNDATIONS",
+  "STRUCTURE",
+  "ENVELOPE",
+  "ROOF",
+  "FACADE",
+  "WINDOWS_DOORS",
+  "MEP_ROUGH",
+  "PARTITIONS",
+  "PLASTERING",
+  "SCREED_FLOORS",
+  "FINISHING",
+  "EXTERNAL_WORKS",
+]);
+
+/**
+ * The norm's duration coefficients for this project, as one multiplier.
+ *
+ * Low-rise and shift are independent levers. The site, terrain and seismic
+ * group is NOT a product: cl. 4.13 permits exactly one of them, which
+ * `siteCoefficient` enforces by taking the largest that applies.
+ */
+export function normCoefficient(inputs: ProjectInputs): number {
+  const lowRise = qualifiesForLowRise(inputs) ? LOW_RISE_COEFFICIENT : 1;
+  const site = siteCoefficient(inputs.siteConditions ?? {});
+  const shift = SHIFT_COEFFICIENT[inputs.shiftPattern ?? "BASELINE"];
+  return lowRise * site * shift;
+}
+
+/**
+ * Whether the low-rise coefficient applies: residential, four storeys or
+ * fewer. The building-type test is not optional - see LOW_RISE_COEFFICIENT.
+ */
+function qualifiesForLowRise(inputs: ProjectInputs): boolean {
+  const residential =
+    inputs.buildingType === "RESIDENTIAL_APARTMENT" ||
+    inputs.buildingType === "RESIDENTIAL_HOUSE";
+  return residential && inputs.numberOfFloors <= LOW_RISE_MAX_FLOORS;
+}
+
+/**
+ * Applies the norm's duration coefficients to an on-site activity.
+ *
+ * Returns the adjusted duration and a sentence explaining it, or the duration
+ * untouched where no coefficient applies. The explanation matters as much as
+ * the number: a planner handed a programme 30% shorter than they expected
+ * needs to see that it is the low-rise coefficient and not a guess.
+ */
+export function applyNormCoefficient(
+  phase: string,
+  days: number,
+  inputs: ProjectInputs
+): { days: number; note: string } {
+  if (!NORM_COEFFICIENT_PHASES.has(phase)) return { days, note: "" };
+  const factor = normCoefficient(inputs);
+  if (factor === 1) return { days, note: "" };
+
+  const parts: string[] = [];
+  if (qualifiesForLowRise(inputs)) {
+    parts.push(
+      `x${LOW_RISE_COEFFICIENT} for a building of ${inputs.numberOfFloors} ` +
+        `storeys (СП РК 1.03-102-2014* cl. 9.1.3)`
+    );
+  }
+  const site = siteCoefficient(inputs.siteConditions ?? {});
+  if (site !== 1) {
+    parts.push(
+      `x${site} for site and terrain conditions (СП РК 1.03-101-2013* ` +
+        `cl. 4.8-4.11; only one such coefficient may apply)`
+    );
+  }
+  const shift = SHIFT_COEFFICIENT[inputs.shiftPattern ?? "BASELINE"];
+  if (shift !== 1) {
+    parts.push(
+      `x${shift} for ${
+        inputs.shiftPattern === "THREE_SHIFT" ? "three" : "two"
+      }-shift working (СН РК 1.03-01-2023 cl. 5.3; the baseline already ` +
+        `assumes two shifts on main machines)`
+    );
+  }
+
+  return {
+    days: Math.max(1, Math.round(days * factor)),
+    note: ` Normative coefficients: ${parts.join(", ")}.`,
+  };
+}
+
+/** Whether this building type is an institutional object for the norm. */
+function isInstitutional(inputs: ProjectInputs): boolean {
+  return (
+    inputs.buildingType === "EDUCATION" || inputs.buildingType === "HEALTHCARE"
+  );
+}
+
 function computeDuration(
   formula: DurationFormula,
   inputs: ProjectInputs,
@@ -72,11 +187,27 @@ function computeDuration(
     // because the site is closed at the weekend. Multiplying weeks by seven
     // and handing that to the solver as a working-day count turned a six-week
     // consent into eight and a half calendar weeks on a five-day week.
-    case "PERMIT_APPROVAL":
+    // A stated consent period always wins. Otherwise the country's own
+    // statutory stack is used where one is known, and only then the global
+    // placeholder. Kazakh and Georgian periods are quoted in WORKING days and
+    // are taken as such; putting them through the calendar conversion would
+    // shorten them, which is the wrong direction for a statutory minimum.
+    case "PERMIT_APPROVAL": {
+      if (inputs.permitWeeks !== undefined) {
+        return calendarWeeksToWorkingDays(
+          inputs.permitWeeks,
+          workingDaysInWeek(inputs)
+        );
+      }
+      const profile = consentProfileFor(inputs.country);
+      if (profile) {
+        return consentWorkingDays(profile, workingDaysInWeek(inputs));
+      }
       return calendarWeeksToWorkingDays(
-        inputs.permitWeeks ?? DEFAULT_PERMIT_WEEKS,
+        DEFAULT_PERMIT_WEEKS,
         workingDaysInWeek(inputs)
       );
+    }
 
     // Same reasoning as the planning consent above: a review clock and a
     // supplier's order book both run on calendar days, so the stated period is
@@ -90,8 +221,12 @@ function computeDuration(
         workingDaysInWeek(inputs)
       );
 
+    // Scaled by the object instead of a flat week. The norm's tabulated
+    // preparatory periods run from half a month for a 9-storey block to three
+    // months for a 900-pupil school: a flat 7 days was roughly right for the
+    // former and wrong by a factor of nine for the latter.
     case "SITE_SETUP":
-      return 7;
+      return preparatoryWorkingDays(totalAreaSqm, isInstitutional(inputs));
 
     case "EARTHWORKS": {
       const excavationVol =
@@ -443,21 +578,32 @@ export function calculateTaskDurations(
         // floors x cycle time. Without this a five-storey frame is "built"
         // in a week because the pour rate says so.
         const cycleFloor = cycleConstrainedDays(lookupCode, inputs, context.templateName);
-        const durationDays = Math.max(
+        // The coefficient scales the labour-driven duration only. Curing is
+        // chemistry: no coefficient for low-rise construction, shift working
+        // or terrain makes concrete reach striking strength sooner, so the
+        // cycle floor is re-imposed AFTER it rather than before. Applying it
+        // the other way round turned a 10-day basement-wall cure into 7.
+        const adjusted = applyNormCoefficient(
+          task.phase,
           result.durationDays,
+          inputs
+        );
+        const durationDays = Math.max(
+          adjusted.days,
           cycleFloor,
           task.minDays ?? 1
         );
-        const cycleGoverned = cycleFloor > result.durationDays;
+        const cycleGoverned = cycleFloor > adjusted.days;
 
         return {
           ...task,
           durationDays,
           quantity: Math.round(item.quantity),
           quantityUnit: item.unit,
-          durationBasis: cycleGoverned
-            ? cycleBasis(lookupCode, inputs, cycleFloor, result.durationDays, context.templateName)
-            : result.explanation,
+          durationBasis:
+            (cycleGoverned
+              ? cycleBasis(lookupCode, inputs, cycleFloor, result.durationDays, context.templateName)
+              : result.explanation) + adjusted.note,
           quantityDerivation: item.derivation,
           productivityCode: rate.code,
         };
@@ -466,11 +612,18 @@ export function calculateTaskDurations(
       // §42 — never invent a rate. Fall through to the formula and mark the
       // activity so the UI can show "productivity not configured".
       const raw = computeDuration(task.durationFormula, inputs, task);
+      const fallback = applyNormCoefficient(
+        task.phase,
+        Math.max(raw, task.minDays ?? 1),
+        inputs
+      );
       return {
         ...task,
-        durationDays: Math.max(raw, task.minDays ?? 1),
+        durationDays: fallback.days,
         quantity: computeQuantity(task, inputs),
-        durationBasis: `Productivity not configured for ${binding.rateCode} — fell back to a parametric estimate`,
+        durationBasis:
+          `Productivity not configured for ${binding.rateCode} — fell back to a parametric estimate` +
+          fallback.note,
         productivityCode: undefined,
       };
     }
@@ -481,15 +634,16 @@ export function calculateTaskDurations(
     // back to a parametric guess and loses the cure entirely.
     const raw = computeDuration(task.durationFormula, inputs, task);
     const cycleFloor = cycleConstrainedDays(lookupCode, inputs, context.templateName);
-    const durationDays = Math.max(raw, cycleFloor, task.minDays ?? 1);
+    const adjusted = applyNormCoefficient(task.phase, raw, inputs);
+    const durationDays = Math.max(adjusted.days, cycleFloor, task.minDays ?? 1);
     return {
       ...task,
       durationDays,
       quantity: computeQuantity(task, inputs),
       durationBasis:
-        cycleFloor > raw
+        (cycleFloor > adjusted.days
           ? cycleBasis(lookupCode, inputs, cycleFloor, raw, context.templateName)
-          : basisFor(task, inputs, durationDays),
+          : basisFor(task, inputs, adjusted.days)) + adjusted.note,
     };
   });
 }
