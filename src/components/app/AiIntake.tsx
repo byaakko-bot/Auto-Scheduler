@@ -160,19 +160,14 @@ export default function AiIntake({
     setAppliedCount(Object.keys(values).length);
   }
 
-  if (available === null) return null;
-
-  if (!available) {
-    return (
-      <div className="mb-6 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-        <span className="font-medium text-slate-800">
-          Reading a BOQ automatically is switched off.
-        </span>{" "}
-        No AI key is configured on this server, so the form has to be filled in
-        by hand. The schedule itself does not use AI either way.
-      </div>
-    );
-  }
+  // Nothing while the server is still being asked, and nothing when it has no
+  // key. The off-state used to explain itself here, which made sense only on
+  // the assumption that someone had noticed an absence - but the upload panel
+  // never renders without a key, so there is no gap on the page to explain,
+  // and the note sat at the top of every new-project form describing a feature
+  // the reader may never have heard of. The operator who set the key is a
+  // different audience and is told in the server log instead, by provider.ts.
+  if (!available) return null;
 
   const rows = outcome
     ? [...outcome.prefill, ...outcome.uncertain].map((name) => ({
