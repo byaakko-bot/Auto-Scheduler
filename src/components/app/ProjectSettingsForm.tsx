@@ -25,7 +25,7 @@ export interface ProjectSettings {
   numberOfUnits: number;
   numberOfBasements: number;
   numberOfBuildings: number;
-  perLocation: boolean;
+  perLocation: boolean | null;
   moduleCount: number;
   crewSize: number;
   crewsPerTrade: number;
@@ -282,26 +282,49 @@ export function ProjectSettingsForm({
           {(Number(form.numberOfBuildings) > 1 ||
             Number(form.numberOfFloors) > 1) && (
             <div className="sm:col-span-2">
-              <label className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
-                  checked={form.perLocation}
-                  onChange={(e) => set("perLocation", e.target.checked)}
-                />
-                <span>
-                  <span className="text-sm font-medium text-slate-900">
-                    Schedule house by house
-                  </span>
-                  <span className="mt-0.5 block text-xs leading-snug text-slate-500">
-                    One set of activities per building (or per floor in a
-                    stacked building) instead of one for the whole job. Trades
-                    then work different locations at once and a gang moves
-                    between them. This changes the shape of the schedule, not
-                    just its dates — regenerate after turning it on.
-                  </span>
+              <label className={labelCls}>Location scheduling</label>
+              <select
+                className={inputCls}
+                value={
+                  form.perLocation === null
+                    ? "auto"
+                    : form.perLocation
+                      ? "on"
+                      : "off"
+                }
+                onChange={(e) =>
+                  set(
+                    "perLocation",
+                    e.target.value === "auto"
+                      ? null
+                      : e.target.value === "on"
+                  )
+                }
+              >
+                <option value="auto">
+                  Automatic — decide from the building
+                </option>
+                <option value="on">Always, location by location</option>
+                <option value="off">Never, one set of activities</option>
+              </select>
+              <p className="mt-1 text-xs leading-snug text-slate-500">
+                One set of activities per building — or per floor in a stacked
+                building — instead of one for the whole job. Trades then work
+                different locations at once and a gang moves between them.
+                <span className="mt-1 block">
+                  <strong>Automatic</strong> schedules a stack of three storeys
+                  or more floor by floor, which is how a multi-storey block is
+                  actually built: otherwise no internal trade can start until
+                  the whole frame has topped out, which runs about 1.7–2.1× the
+                  Kazakh normative duration against 1.1–1.4× as a flow. Separate
+                  buildings are left to your crew count. Either explicit setting
+                  overrides that.
                 </span>
-              </label>
+                <span className="mt-1 block">
+                  This changes the shape of the schedule, not just its dates —
+                  regenerate after changing it.
+                </span>
+              </p>
             </div>
           )}
           {form.constructionMethod === "MODULAR" && (

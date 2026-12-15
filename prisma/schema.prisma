@@ -208,9 +208,17 @@ model Project {
   // pours one building at a time, how many times a structural cycle repeats.
   numberOfBuildings  Int                @default(1)
   // Schedule each building (or floor) as its own set of activities, so trades
-  // work different locations at once and a gang moves between them. Off by
-  // default: it changes the shape of the schedule, not just its numbers.
-  perLocation        Boolean            @default(false)
+  // work different locations at once and a gang moves between them.
+  /// Tri-state. Null means nobody has said, and the engine decides from the
+  /// building's own shape - floor by floor for a stack of three storeys or
+  /// more, see defaultPerLocation in src/engine/locations.ts. true and false
+  /// are a planner's explicit choice and always win.
+  ///
+  /// This was `Boolean @default(false)`, and the default was wrong: a stack
+  /// scheduled as building-wide activities makes every trade wait for the
+  /// whole building to top out, which measured 1.70-2.12x the Kazakh duration
+  /// norm against 1.11-1.43x floor by floor.
+  perLocation        Boolean?
   // Volumetric modules. Stated rather than derived: a one-bedroom flat is
   // often one module and a three-bedroom house three or four, so floor area
   // alone cannot say. Modular projects only.

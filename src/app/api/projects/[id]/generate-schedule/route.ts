@@ -121,7 +121,9 @@ export async function POST(
       numberOfUnits: project.numberOfUnits ?? 1,
       numberOfBasements: project.numberOfBasements,
       numberOfBuildings,
-      perLocation: body.perLocation ?? project.perLocation,
+      // null (nobody has said) has to reach the engine as undefined, or the
+      // engine reads it as an explicit "no" and the default never fires.
+      perLocation: body.perLocation ?? project.perLocation ?? undefined,
       // Modular only. Null means not stated, and the takeoff says so rather
       // than hiding behind a number nobody chose.
       moduleCount: body.moduleCount ?? project.moduleCount ?? undefined,

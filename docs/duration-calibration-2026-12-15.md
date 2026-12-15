@@ -538,9 +538,18 @@ not publish.
   future flow encoding.
 - The 5-storey brick-versus-monolithic ordering now holds by **one working
   day**. Recorded as a deliberate assertion so a flip is caught.
-- Existing projects keep their stored `perLocation` value. Multi-storey
-  projects created before this change still schedule building-wide and so
-  still carry the ~2× programme until someone opts in. Changing them
-  retroactively would invalidate approved baselines, so it is the owner's call.
+- ~~Existing projects keep their stored `perLocation` value.~~ **Done** -
+  `perLocation` is now nullable (migration
+  `20261215120000_per_location_nullable`). Null means "nobody has said" and
+  the engine decides; `true`/`false` stay a planner's explicit choice. The
+  three existing rows were read before the backfill was written: all held
+  `false`, none by choice (the old column defaulted to false and the
+  new-project form had no control for it), the two five-storey projects carry
+  no baseline, and the only approved baseline belongs to a single-storey
+  warehouse for which the engine's answer is `false` anyway. No stored
+  schedule changed and no approved baseline was touched. Measured on the real
+  data afterwards, BAL-PHA-001 goes from 1,273 to 832 working days at its own
+  stored `crewsPerTrade=1`, and per-location is shorter at every crew count
+  tried (1, 2, 4, 6).
 - `MIN_FLOORS_FOR_FLOW = 3`, `STACK_WIDE_PHASES` and `STACK_FLOWS_UPWARD` are
   registered assumptions, not published figures.

@@ -59,7 +59,11 @@ export const createProjectSchema = z.object({
   numberOfUnits: z.number().int().nonnegative().optional().nullable(),
   numberOfBasements: z.number().int().nonnegative().default(0),
   numberOfBuildings: z.number().int().positive().default(1),
-  perLocation: z.boolean().optional(),
+  // Nullable, not merely optional: null is the "Automatic" setting, meaning
+  // nobody has said and the engine decides from the building's shape. With
+  // .optional() alone a JSON null fails validation and the setting cannot be
+  // saved at all.
+  perLocation: z.boolean().optional().nullable(),
   moduleCount: z.number().int().positive().optional().nullable(),
   startDate: z.string(),
   targetEndDate: z.string().optional().nullable(),
@@ -91,7 +95,11 @@ export const updateProjectSchema = z.object({
   numberOfUnits: z.number().int().nonnegative().optional().nullable(),
   numberOfBasements: z.number().int().nonnegative().optional(),
   numberOfBuildings: z.number().int().positive().optional(),
-  perLocation: z.boolean().optional(),
+  // Nullable, not merely optional: null is the "Automatic" setting, meaning
+  // nobody has said and the engine decides from the building's shape. With
+  // .optional() alone a JSON null fails validation and the setting cannot be
+  // saved at all.
+  perLocation: z.boolean().optional().nullable(),
   moduleCount: z.number().int().positive().optional().nullable(),
   // Resourcing, persisted so a regenerated schedule comes back the same.
   crewSize: z.number().int().positive().optional(),

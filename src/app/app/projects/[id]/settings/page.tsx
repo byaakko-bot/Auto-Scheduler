@@ -35,6 +35,9 @@ export default async function ProjectSettingsPage({
           numberOfUnits: project.numberOfUnits ?? 0,
           numberOfBasements: project.numberOfBasements,
           numberOfBuildings: project.numberOfBuildings,
+          // null is a real value here - "nobody has said", so the engine
+          // decides. Collapsing it to false would silently record a choice
+          // the planner never made.
           perLocation: project.perLocation,
           moduleCount: project.moduleCount ?? 0,
           crewSize: project.crewSize,
