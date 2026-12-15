@@ -7,9 +7,12 @@
  * planner reviewing this engine needs to know which numbers are somebody's
  * judgement and which are a standard they can look up and argue with.
  *
- * Every entry below was verified against the live source in December 2026 -
- * 137 of 144 candidate figures survived that check, and the ones that did not
- * are recorded in docs/duration-calibration-2026-12-15.md rather than here.
+ * Every entry below was verified against the live source in December 2026.
+ * Of 144 candidate figures the verifiers returned 137 CONFIRMED, 6 MISQUOTED,
+ * 1 UNVERIFIABLE and 0 FABRICATED. (The research document's own summary says
+ * 131/12/1; that tally is the synthesising agent's recount and disagrees with
+ * the per-verdict record, which is the figure used here.) What did not
+ * survive is recorded in docs/duration-calibration-2026-12-15.md, not here.
  *
  * Two standing warnings, because both are easy to get wrong later:
  *
@@ -35,8 +38,16 @@ export interface NormativeValue {
   source: string;
   /** Which country's practice this governs, or "cross-cutting". */
   country: string;
-  /** NORMATIVE = a standard's requirement. OBSERVED = measured statistics. */
-  kind: "NORMATIVE" | "OBSERVED";
+  /**
+   * NORMATIVE = a standard's requirement, read off the document.
+   * OBSERVED   = measured statistics.
+   * DERIVED    = computed from one of the above by this engine. A derived
+   *              figure carries a real citation and is still not a published
+   *              number, which is exactly the distinction that gets lost when
+   *              everything is filed as "sourced".
+   * PRACTICE   = commercial or trade guidance, not a standard.
+   */
+  kind: "NORMATIVE" | "OBSERVED" | "DERIVED" | "PRACTICE";
   status: typeof NORMATIVE_STATUS;
 }
 
@@ -91,6 +102,16 @@ export const ALMATY_MONTHLY_MEAN_C = [
  */
 export interface ColdRegime {
   measuresBelowC: number;
+  /**
+   * Time surcharge for working under winter measures, where the trade has no
+   * cure to lengthen.
+   *
+   * ASSUMPTION. No source in the research gives a winter-measures surcharge
+   * for any trade: the evidence quantifies cold only as the cure extension
+   * and as the hard floors. These are placeholders of the right sign and
+   * plausible magnitude, and the `source` string on each regime says which
+   * part of it is sourced and which is this.
+   */
   measuresFactor: number;
   stopBelowC: number | null;
   source: string;
@@ -121,18 +142,22 @@ export const COLD_REGIME: Record<string, ColdRegime> = {
     measuresFactor: 1.25,
     cureShare: 0.5,
     stopBelowC: null,
-    source: "VDZ Zement-Merkblatt B 21 Tafel 1; ACI 306R-16 cl. 1.1; МДС 12-48.2009",
+    source:
+      "VDZ Zement-Merkblatt B 21 Part A §1 (the '<= 5 °C' statement; Tafel 1 is the separate fresh-concrete placing minimum); ACI 306R-16 cl. 1.1; МДС 12-48.2009",
   },
   STRUCTURE: {
     measuresBelowC: 5,
     measuresFactor: 1.25,
     cureShare: 0.7,
     stopBelowC: null,
-    source: "VDZ Zement-Merkblatt B 21 Tafel 1; ACI 306R-16 cl. 1.1; МДС 12-48.2009",
+    source:
+      "VDZ Zement-Merkblatt B 21 Part A §1 (the '<= 5 °C' statement; Tafel 1 is the separate fresh-concrete placing minimum); ACI 306R-16 cl. 1.1; МДС 12-48.2009",
   },
 
-  // Masonry: the only trade in the whole body of evidence with a genuine
-  // numeric floor. Units are not laid below 20 °F / -6.7 °C; between that and
+  // Masonry: the only trade with a numeric floor on the WORK itself. (Roof
+  // membranes carry +1 °C, but that is a product's minimum application
+  // temperature rather than a limit on the trade, which is a different kind
+  // of claim.) Units are not laid below 20 °F / -6.7 °C; between that and
   // +5 °C graded protection applies. Note DIN EN 1996-2/NA sets no numeric
   // air-temperature limit at all, so the figure is American - there is
   // nothing Kazakh or Georgian to prefer over it.
@@ -140,7 +165,8 @@ export const COLD_REGIME: Record<string, ColdRegime> = {
     measuresBelowC: 5,
     measuresFactor: 1.3,
     stopBelowC: -6.7,
-    source: "TMS 602 via IMI Table 1; KALKSANDSTEIN Merkblatt Dec 2021 (no DIN limit)",
+    source:
+      "stop temperature: TMS 602 via IMI Table 1 (DIN EN 1996-2/NA sets no numeric limit). measuresFactor 1.3: ASSUMPTION, no source gives a masonry winter surcharge",
   },
 
   // Membranes: this is the one trade whose +5 °C the engine already had right
@@ -152,7 +178,8 @@ export const COLD_REGIME: Record<string, ColdRegime> = {
     measuresBelowC: 5,
     measuresFactor: 1.2,
     stopBelowC: 1,
-    source: "Forum Verlag Herkert, 21 Dec 2016 (bitumen thick coatings)",
+    source:
+      "stop temperature: Forum Verlag Herkert, 21 Dec 2016 (bitumen thick coatings, some products +1 °C, held for up to four days of cure). measuresFactor 1.2: ASSUMPTION",
   },
 };
 
@@ -176,11 +203,34 @@ export const COLD_REGIME: Record<string, ColdRegime> = {
  * The 5-10 °C row is corroborated independently by VDZ B 21 Tafel 2, which
  * is why it is used here; the clause number is deliberately not cited.
  */
-export const COLD_CURE_FACTOR: { aboveC: number; factor: number }[] = [
-  { aboveC: 15, factor: 1.0 }, // 1-5 day cure: the summer baseline
-  { aboveC: 10, factor: 1.75 }, // 2-10 day row
-  { aboveC: 5, factor: 2.5 }, // 3-15 day row
-  { aboveC: -Infinity, factor: 3.0 }, // Astana: 10-14 days against 3-4
+/**
+ * THE BIGGEST JUDGEMENT CALL IN THIS FILE, stated plainly.
+ *
+ * The curing table is keyed on the CONCRETE'S SURFACE temperature. The engine
+ * applies it to the month's MEAN AIR temperature, because a monthly mean is
+ * the only climate figure it holds. Those are not the same quantity and the
+ * substitution overstates the penalty: concrete is placed in the daytime, and
+ * it generates its own heat of hydration, so its surface runs warmer than the
+ * month's mean air.
+ *
+ * Astana's mean is below +15 °C for nine months of the year, so on this
+ * mapping only June, July and August are unpenalised. In practice that comes
+ * to about +12% on a 9-storey Astana frame's programme (101 weather days on
+ * 836), because most trades are not concrete and the cure is only part of the
+ * cycle. The direction is certainly right and the band structure is the
+ * published one; the magnitude is plausible but unproven.
+ *
+ * It is left high rather than tuned down because tuning it would mean picking
+ * an air-to-surface offset out of the air, and no source in the research
+ * gives one. A planner reviewing this should either supply daily maxima - the
+ * honest input - or set an offset here deliberately, as a decision with a
+ * name on it. Registered under WEATHER_ON_MONTHLY_MEANS.
+ */
+export const COLD_CURE_FACTOR: { atOrAboveC: number; factor: number }[] = [
+  { atOrAboveC: 15, factor: 1.0 }, // 25-15 °C row, 1-5 day cure: the baseline
+  { atOrAboveC: 10, factor: 1.75 }, // 15-10 °C row, 2-10 days
+  { atOrAboveC: 5, factor: 2.5 }, // 10-5 °C row, 3-15 days
+  { atOrAboveC: -Infinity, factor: 3.0 }, // Astana: 10-14 days against 3-4
 ];
 
 /**
@@ -199,16 +249,30 @@ export const COLD_CURE_FACTOR: { aboveC: number; factor: number }[] = [
  * floor cycle as well as here would charge the same winter twice.
  */
 export function coldMonthFactor(meanC: number, regime: ColdRegime): number {
+  // A cure lengthens from about +15 °C downwards; winter MEASURES begin at
+  // +5 °C. Those are two different temperatures and gating the cure on the
+  // measures threshold collapsed the graded table into a step function -
+  // 1.0 above +5 °C and 2.4 below it, with the 15-10 °C and 10-5 °C rows
+  // unreachable. The cure table is therefore read at every temperature and
+  // returns 1.0 of its own accord above +15 °C.
+  if (regime.cureShare !== undefined) {
+    const share = regime.cureShare;
+    return 1 - share + share * coldCureFactor(meanC);
+  }
   if (meanC >= regime.measuresBelowC) return 1;
-  if (regime.cureShare === undefined) return regime.measuresFactor;
-  const share = regime.cureShare;
-  return 1 - share + share * coldCureFactor(meanC);
+  return regime.measuresFactor;
 }
 
-/** Cure-time multiplier for a month at this mean temperature. */
+/**
+ * Cure-time multiplier for a month at this mean temperature.
+ *
+ * Bands are inclusive at the bottom, matching how the source table is written
+ * - DIN's row is "10 bis 5 °C", so a surface at exactly 5 °C sits in it. The
+ * comparison was previously a strict `>`, which put 5 °C in the band below.
+ */
 export function coldCureFactor(meanC: number): number {
   for (const band of COLD_CURE_FACTOR) {
-    if (meanC > band.aboveC) return band.factor;
+    if (meanC >= band.atOrAboveC) return band.factor;
   }
   return COLD_CURE_FACTOR[COLD_CURE_FACTOR.length - 1].factor;
 }
@@ -344,10 +408,25 @@ export const PREPARATORY_PERIOD_RESIDENTIAL: PreparatoryBand[] = [
   { maxAreaSqm: Infinity, workingDays: 22 }, // 1 month, 7,000 m² monolithic
 ];
 
-/** Non-residential runs far longer: a 900-pupil school is 3 months of prep. */
+/**
+ * Non-residential preparatory periods, which run far longer.
+ *
+ * Табл. Б.5.4.1 item 5: 50 pupils / 9.4 thousand m³ -> 1 month of prep;
+ * 300 / 30.5 -> 2 months; 900 / 51.4 -> 3; 1,200 / 56.1 -> 3. The middle row
+ * is TWO months, not one - an earlier version of this table collapsed the
+ * 50-pupil and 300-pupil rows into a single 1-month band and lost it.
+ *
+ * [DERIVED] in one respect that matters: the norm keys institutional objects
+ * on capacity and BUILDING VOLUME in thousands of m³, not on floor area, and
+ * this engine holds only floor area. The area thresholds below come from
+ * dividing the published volumes by a 4 m storey height, which is this
+ * engine's assumption and not the norm's figure. A planner with the volume
+ * should key off that instead.
+ */
 export const PREPARATORY_PERIOD_INSTITUTIONAL: PreparatoryBand[] = [
-  { maxAreaSqm: 2000, workingDays: 22 }, // 1 month, 50-300 pupil rows
-  { maxAreaSqm: Infinity, workingDays: 65 }, // 3 months, 900-1,200 pupils
+  { maxAreaSqm: 2500, workingDays: 22 }, // 1 month: 9.4 thsd m³, ~50 pupils
+  { maxAreaSqm: 8000, workingDays: 44 }, // 2 months: 30.5 thsd m³, ~300 pupils
+  { maxAreaSqm: Infinity, workingDays: 65 }, // 3 months: 51.4+ thsd m³, 900+
 ];
 
 /** Preparatory working days for an object of this size and kind. */
@@ -365,20 +444,35 @@ export function preparatoryWorkingDays(
 }
 
 /**
- * Задел: cumulative percent of estimate cost by month, for a 5-storey
- * 7,000 m² residential block. Табл. Б.5.1.1, row 6, K series.
+ * Задел: cumulative percent of estimate cost by month.
  *
- * The engine weights its planned curve by activity duration, which is
- * defensible but unsourced. This is a published progress curve for exactly
- * the kind of building the engine schedules, and it is the only one in the
- * material.
+ * Табл. Б.5.1.1 row 6, the 5,000 m² BRICK variant - not the 7,000 m²
+ * monolithic one, which an earlier version of this comment claimed. The seven
+ * points are why: that row is a 7-month programme.
+ *
+ * Each figure is the cumulative percentage at the END of its month, which is
+ * what `normativeCurveAt` has to account for - reading index 0 at fraction 0
+ * would start the curve at 11% on day one.
+ *
+ * The engine weights its own planned curve by activity duration, which is
+ * defensible but is nobody's published figure. This is the only published
+ * progress curve in the whole body of research.
  */
 export const ZADEL_CURVE_RESIDENTIAL = [11, 26, 42, 58, 73, 88, 100];
 
-/** The same, for a 900-pupil school. Табл. Б.5.4.1, 20-month programme. */
-export const ZADEL_CURVE_SCHOOL = [
+/**
+ * The same for a 900-pupil school, Табл. Б.5.4.1, a 20-month programme.
+ *
+ * The source extract runs "... 49 52 58 … 100" - the ellipsis stands for
+ * months that were never read off the table. Writing 58 and 100 as adjacent
+ * points would invent a 42-point jump in a single month that the source does
+ * not show, so the series stops where the reading stops and the rest is
+ * marked absent. A curve with a hole in it is honest; a fabricated final
+ * month is not.
+ */
+export const ZADEL_CURVE_SCHOOL: (number | null)[] = [
   3, 4, 5, 7, 10, 12, 14, 17, 19, 22, 23, 27, 30, 34, 35, 41, 43, 49, 52, 58,
-  100,
+  null, // months 21+ were not read from the table
 ];
 
 // ─── Statutory consent ─────────────────────────────────────────────
@@ -436,34 +530,41 @@ export const CONSENT_PROFILES: Record<string, ConsentProfile> = {
         concurrent: true,
       },
       {
-        name: "complex non-departmental expertise",
+        // ASSUMPTION: 3rd responsibility level. The periods are 15/30/45/60
+        // working days by level, and nothing in the research states the
+        // criteria that put a given building in a given level - so the engine
+        // cannot derive it from its own inputs, and this is a stated choice
+        // rather than a finding. A 1st or 2nd-level object takes 45.
+        name: "complex non-departmental expertise (3rd responsibility level assumed)",
         days: 30,
         unit: "working",
         source:
-          "Order No. 265 cl. 78 - 3rd responsibility level. 45 wd for 1st and 2nd, 60 for unique objects",
+          "Правила, Order No. 240 of 15 May 2026 (reg. 38739), cl. 12, 12-1, 28-34, 82, 88, as amended by Order No. 486 of 29 Sep 2026 - 30 wd at 3rd responsibility level, 45 at 1st and 2nd, 60 for unique objects, 15 for estimate corrections. ASSUMPTION: which level a building falls in is not established by any source in the research",
       },
     ],
   },
   GEORGIA: {
     country: "Georgia",
+    // The default route, which is two stages. Summing stage I, the
+    // architectural-design approval and the two-stage stage II came to 47
+    // working days by taking legs from BOTH routes at once: the 17-day
+    // architectural-design approval belongs to the three-stage procedure, in
+    // which stage II is 5 days rather than 20. Either route is defensible;
+    // adding them together is not. Three-stage comes to 10 + 17 + 5 = 32.
     legs: [
       {
         name: "stage I permit",
         days: 10,
         unit: "working",
-        source: "Decree No. 255 - extendable by 3 months",
-      },
-      {
-        name: "architectural design approval",
-        days: 17,
-        unit: "working",
-        source: "Decree No. 255",
+        source:
+          "Code Arts. 105, 108; Decree No. 255 - extendable by up to 3 months, deemed approved if missed",
       },
       {
         name: "stage II permit",
         days: 20,
         unit: "working",
-        source: "Decree No. 255 - 5 wd in the three-stage route",
+        source:
+          "Decree No. 255 - the two-stage default. In the three-stage route this leg is 5 wd and a 17-wd architectural-design approval precedes it",
       },
     ],
   },
@@ -559,7 +660,8 @@ export const NORMATIVE_VALUES: NormativeValue[] = [
     code: "COLD_MEASURES_THRESHOLD",
     value: "+5 °C begins winter measures; it does not stop work",
     what: "Temperature at which concrete work requires heating, enclosure and accelerators.",
-    source: "VDZ Zement-Merkblatt B 21 Tafel 1; ACI 306R-16 cl. 1.1; МДС 12-48.2009",
+    source:
+      "VDZ Zement-Merkblatt B 21 Part A §1; ACI 306R-16 cl. 1.1; МДС 12-48.2009",
     country: "cross-cutting",
     kind: "NORMATIVE",
     status: NORMATIVE_STATUS,
@@ -567,7 +669,7 @@ export const NORMATIVE_VALUES: NormativeValue[] = [
   {
     code: "MASONRY_STOP_TEMP",
     value: "-6.7 °C (20 °F)",
-    what: "The only genuine numeric stop temperature found for any trade: masonry units are not laid below it.",
+    what: "The only stop temperature found for a trade that is otherwise workable in the cold: masonry units are not laid below it. Membranes also carry one (+1 °C) but that is a minimum APPLICATION temperature for a product, not a limit on the trade.",
     source: "TMS 602 via IMI Table 1. DIN EN 1996-2/NA sets no numeric limit",
     country: "cross-cutting",
     kind: "NORMATIVE",
@@ -576,9 +678,9 @@ export const NORMATIVE_VALUES: NormativeValue[] = [
   {
     code: "COLD_CURE_FACTOR",
     value: "up to 3x the summer cure time at +5 °C",
-    what: "How much longer concrete takes to reach striking strength in the cold.",
+    what: "How much longer concrete takes to reach striking strength in the cold. The 3x is the quotient of two rows of a standard's minimum-curing table (25-15 °C against 10-5 °C), corroborated by Astana practice, which the source string names. It is applied to a monthly MEAN AIR temperature where the table is keyed on the concrete's SURFACE - see the comment on the constant, which states the overstatement.",
     source:
-      "Astana practice 10-14 days at +5 °C against 3-4 at +20 °C; DIN 1045-3 minimum-curing table 5-10 °C row, corroborated by VDZ B 21 Tafel 2",
+      "Astana practice 10-14 days at +5 °C against 3-4 at +20 °C (supplier guidance); DIN 1045-3 minimum-curing table 10-5 °C row, corroborated by VDZ B 21 Tafel 2",
     country: "Kazakhstan / Germany",
     kind: "NORMATIVE",
     status: NORMATIVE_STATUS,
@@ -586,10 +688,10 @@ export const NORMATIVE_VALUES: NormativeValue[] = [
   {
     code: "NORM_METHOD_FACTOR",
     value: "masonry 1.10, monolithic 1.00, large-block 0.75, volumetric 0.40",
-    what: "Structure duration by method, above-ground leg, monolithic as 1.00.",
+    what: "Structure duration by method, above-ground leg, monolithic as 1.00. DERIVED: the norm publishes durations in months, not ratios; these are those durations divided by the monolithic row.",
     source: "СП РК 1.03-102-2014* Табл. Б.5.1.1 rows 6-7; СНиП 1.04.03-85* Часть II",
     country: "Kazakhstan",
-    kind: "NORMATIVE",
+    kind: "DERIVED",
     status: NORMATIVE_STATUS,
   },
   {
@@ -630,12 +732,12 @@ export const NORMATIVE_VALUES: NormativeValue[] = [
   },
   {
     code: "PREPARATORY_PERIOD",
-    value: "11 wd small block, 22 wd larger, 65 wd for a 900-pupil school",
-    what: "Site preparatory period, scaled by object size instead of a flat 7 days.",
+    value: "11 wd small block, 22 wd larger; 22/44/65 wd for schools by size",
+    what: "Site preparatory period, scaled by object size instead of a flat 7 days. DERIVED twice over: the norm gives months, converted here at a 5-day week, and it keys institutional objects on building VOLUME, converted here to floor area at an assumed 4 m storey height.",
     source:
       "СП РК 1.03-102-2014* Табл. Б.5.1.1, Б.5.4.1. Tabulated rows preferred over cl. 12.3's 15-25%, which governs the formula method",
     country: "Kazakhstan",
-    kind: "NORMATIVE",
+    kind: "DERIVED",
     status: NORMATIVE_STATUS,
   },
   {

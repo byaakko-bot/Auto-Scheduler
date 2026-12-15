@@ -103,7 +103,10 @@ function qualifiesForLowRise(inputs: ProjectInputs): boolean {
   const residential =
     inputs.buildingType === "RESIDENTIAL_APARTMENT" ||
     inputs.buildingType === "RESIDENTIAL_HOUSE";
-  return residential && inputs.numberOfFloors <= LOW_RISE_MAX_FLOORS;
+  // normStoreys, not numberOfFloors: per-location scheduling sets the latter
+  // to 1 on every per-floor copy of a stack.
+  const storeys = inputs.normStoreys ?? inputs.numberOfFloors;
+  return residential && storeys <= LOW_RISE_MAX_FLOORS;
 }
 
 /**
@@ -126,7 +129,9 @@ export function applyNormCoefficient(
   const parts: string[] = [];
   if (qualifiesForLowRise(inputs)) {
     parts.push(
-      `x${LOW_RISE_COEFFICIENT} for a building of ${inputs.numberOfFloors} ` +
+      `x${LOW_RISE_COEFFICIENT} for a building of ${
+        inputs.normStoreys ?? inputs.numberOfFloors
+      } ` +
         `storeys (СП РК 1.03-102-2014* cl. 9.1.3)`
     );
   }
@@ -594,6 +599,10 @@ export function calculateTaskDurations(
           task.minDays ?? 1
         );
         const cycleGoverned = cycleFloor > adjusted.days;
+        // Where the cure floor wins, the coefficient changed nothing, so
+        // claiming it in the explanation would assert a discount that is not
+        // in the number printed beside it.
+        const note = cycleGoverned ? "" : adjusted.note;
 
         return {
           ...task,
@@ -603,7 +612,7 @@ export function calculateTaskDurations(
           durationBasis:
             (cycleGoverned
               ? cycleBasis(lookupCode, inputs, cycleFloor, result.durationDays, context.templateName)
-              : result.explanation) + adjusted.note,
+              : result.explanation) + note,
           quantityDerivation: item.derivation,
           productivityCode: rate.code,
         };
@@ -671,16 +680,49 @@ function basisFor(
     );
   }
   if (task.durationFormula === "PERMIT_APPROVAL") {
-    const weeks = inputs.permitWeeks ?? DEFAULT_PERMIT_WEEKS;
     const perWeek = workingDaysInWeek(inputs);
-    const defaulted =
-      inputs.permitWeeks === undefined
-        ? ` (project states no consent period; ${DEFAULT_PERMIT_WEEKS} weeks assumed)`
+    const tail =
+      " The authority's clock runs on calendar time, so adding crews cannot" +
+      " shorten it.";
+
+    if (inputs.permitWeeks !== undefined) {
+      return (
+        `${inputs.permitWeeks} calendar weeks of statutory review as stated ` +
+        `on the project = ${durationDays} working days on a ${perWeek}-day ` +
+        `week.${tail}`
+      );
+    }
+
+    // This branch used to report permitWeeks regardless, so a Kazakh project
+    // was told "6 weeks assumed" while the duration beside it came from the
+    // country's statutory stack. The explanation now names the legs.
+    const profile = consentProfileFor(inputs.country);
+    if (profile) {
+      const legs = profile.legs
+        .map(
+          (l) =>
+            `${l.days} ${l.unit} day(s) for ${l.name}${
+              l.concurrent ? " (alongside the previous leg)" : ""
+            }`
+        )
+        .join(", then ");
+      const bracket = profile.observedBracketDays
+        ? ` Observed practice runs from ${profile.observedBracketDays.low} to ` +
+          `${profile.observedBracketDays.high} days, which is a bracket and ` +
+          `not an average - the two figures start their clocks at different ` +
+          `events.`
         : "";
+      return (
+        `${profile.country}'s statutory consent: ${legs} = ${durationDays} ` +
+        `working days.${tail}${bracket}`
+      );
+    }
+
     return (
-      `${weeks} calendar weeks of statutory review = ${durationDays} working ` +
-      `days on a ${perWeek}-day week. The authority's clock runs on calendar ` +
-      `time, so adding crews cannot shorten it.${defaulted}`
+      `${DEFAULT_PERMIT_WEEKS} calendar weeks = ${durationDays} working days ` +
+      `on a ${perWeek}-day week. The project states no consent period and no ` +
+      `statutory stack is known for its country, so this is a placeholder.` +
+      tail
     );
   }
 

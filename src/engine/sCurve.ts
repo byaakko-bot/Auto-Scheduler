@@ -106,7 +106,7 @@ export function normativeCurveAt(
   fraction: number,
   buildingType: string | undefined
 ): number | null {
-  const curve =
+  const curve: (number | null)[] | null =
     buildingType === "EDUCATION"
       ? ZADEL_CURVE_SCHOOL
       : buildingType === "RESIDENTIAL_APARTMENT" ||
@@ -115,12 +115,27 @@ export function normativeCurveAt(
         : null;
   if (!curve) return null;
 
+  // Each published figure is the cumulative percentage at the END of its
+  // month, so month 1 sits at fraction 1/n, not 0. Reading index 0 at
+  // fraction 0 started the overlay at 11% on day one - the curve was a whole
+  // period early for its entire length.
+  const n = curve.length;
   const clamped = Math.min(Math.max(fraction, 0), 1);
-  const position = clamped * (curve.length - 1);
+  const position = clamped * n - 1;
+  if (position <= 0) {
+    // Before the first published point, interpolate up from zero.
+    const first = curve[0];
+    return first === null ? null : first * Math.max(clamped * n, 0);
+  }
   const low = Math.floor(position);
-  const high = Math.min(low + 1, curve.length - 1);
-  const within = position - low;
-  return curve[low] + (curve[high] - curve[low]) * within;
+  const high = Math.min(low + 1, n - 1);
+  const lowValue = curve[low];
+  const highValue = curve[high];
+  // A null marks a month that was never read from the table. The curve stops
+  // there rather than inventing a value across the gap.
+  if (lowValue === null) return null;
+  if (highValue === null) return lowValue;
+  return lowValue + (highValue - lowValue) * (position - low);
 }
 
 export function buildSCurve(input: SCurveInput): CurvePoint[] {

@@ -92,11 +92,15 @@ function siteMonths(row: NormRow): number {
 }
 
 describe("the engine against СП РК 1.03-102-2014* Табл. Б.5.1.1", () => {
-  const measured = NORM_ROWS.map((row) => ({
-    row,
-    months: siteMonths(row),
-    ratio: siteMonths(row) / row.normMonths,
-  }));
+  // siteMonths generates a whole schedule, so it is called ONCE per row and
+  // the result reused. It used to be called twice - once for `months`, once
+  // for `ratio` - which ran sixteen schedule generations instead of eight and,
+  // worse, meant the figure the ordering tests read came from a different
+  // invocation than the one the band tests read.
+  const measured = NORM_ROWS.map((row) => {
+    const months = siteMonths(row);
+    return { row, months, ratio: months / row.normMonths };
+  });
 
   // The gap is recorded, not corrected. If a future change moves the engine
   // closer to the norm this test fails and the band should be tightened; if

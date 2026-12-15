@@ -148,6 +148,7 @@ export function inputsForOneLocation(
       totalAreaSqm: inputs.totalAreaSqm / n,
       numberOfUnits: Math.max(Math.round((inputs.numberOfUnits ?? n) / n), 1),
       numberOfBuildings: 1,
+      normStoreys: inputs.normStoreys ?? inputs.numberOfFloors,
       moduleCount:
         inputs.moduleCount === undefined
           ? undefined
@@ -162,6 +163,10 @@ export function inputsForOneLocation(
     ...inputs,
     totalAreaSqm: inputs.totalAreaSqm / n,
     numberOfFloors: 1,
+    // The building is still as tall as it was. Without this the norm's
+    // low-rise test reads 1 storey off a per-floor copy and discounts a
+    // tower as though it were a bungalow.
+    normStoreys: inputs.normStoreys ?? inputs.numberOfFloors,
     numberOfUnits: Math.max(Math.round((inputs.numberOfUnits ?? n) / n), 1),
     numberOfBuildings: 1,
   };

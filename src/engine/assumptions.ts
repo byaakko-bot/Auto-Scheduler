@@ -315,7 +315,7 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     code: "WEATHER_ON_MONTHLY_MEANS",
     value: "one factor per calendar month",
     what: "Cold is applied a month at a time, from the month's mean temperature.",
-    why: "No published rule works this way, and that is the honest gap. МДС 12-48.2009's test is explicitly a two-condition DAILY one - mean below +5 °C and minimum below 0 °C - and BUAK, the only fully numeric legally operative ruleset found, works on hourly measured quantities at a named station. A monthly mean also cannot tell Astana from Almaty as sharply as it should: both show five months under +5 °C despite a 9.9 °C gap in January. The fix is to run daily or hourly criteria over real series rather than to refine the array.",
+    why: "The curing table this now drives is keyed on the concrete's SURFACE temperature and is being fed the month's mean AIR temperature, which overstates the penalty - concrete is placed in daylight and generates its own heat. Astana is below +15 °C for nine months, so only June to August escape, which comes to roughly +12% on a 9-storey Astana frame. The direction is right and the bands are published; the magnitude is probably high, and is left high rather than tuned because no source gives an air-to-surface offset. No published rule works this way either. МДС 12-48.2009's test is explicitly a two-condition DAILY one - mean below +5 °C and minimum below 0 °C - and BUAK, the only fully numeric legally operative ruleset found, works on hourly measured quantities at a named station. A monthly mean also cannot tell Astana from Almaty as sharply as it should: both show five months under +5 °C despite a 9.9 °C gap in January. The fix is to run daily or hourly criteria over real series rather than to refine the array.",
     status: ASSUMPTION_STATUS,
   },
   {
@@ -395,6 +395,27 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     value: "medium effort, claude-opus-5-5",
     what: "How much the extraction model is allowed to think about a document before answering.",
     why: "Extraction is reading rather than reasoning, so medium is the starting point. If planners find it missing figures they would have caught, this is the first thing to raise - and the cost of raising it is tokens, not correctness.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "WINTER_MEASURES_FACTOR",
+    value: "foundations and frame 1.25, masonry 1.30, roof 1.20",
+    what: "The time surcharge for working under winter measures, used only for trades that have no cure to lengthen.",
+    why: "No source in the whole body of research gives a winter-measures surcharge for any trade. The evidence quantifies cold in exactly two ways - the cure extension, which is sourced and is what the concrete trades actually use, and the hard floors on masonry and membranes. These four numbers have the right sign and a plausible magnitude and are otherwise mine. They matter most for masonry, which has no cure share and so is driven entirely by this figure. The first way to validate them is a contractor's own winter productivity records.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "KZ_RESPONSIBILITY_LEVEL",
+    value: "3rd responsibility level assumed for every Kazakh project",
+    what: "Which expertise period applies to a project: 15, 30, 45 or 60 working days.",
+    why: "The periods themselves are sourced and differ by responsibility level, but nothing in the research states the criteria that put a given building in a given level - so the engine cannot derive it, and picking 3rd rather than the 45-day 1st/2nd class is a choice, not a finding. It understates consent for any object above the smallest class. A planner who knows their object's level should set permitWeeks directly, which overrides the whole stack.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "INSTITUTIONAL_PREP_BY_AREA",
+    value: "building volume converted to floor area at a 4 m storey height",
+    what: "Which preparatory-period band a school or hospital falls in.",
+    why: "The norm keys institutional objects on capacity and building VOLUME in thousands of cubic metres. This engine holds only floor area, so the published volumes are divided by an assumed 4 m storey height to get area thresholds. The three bands and their month counts are sourced; the storey height is not, and a single-storey sports hall or a lab with deep services would sit in the wrong band.",
     status: ASSUMPTION_STATUS,
   },
 ];

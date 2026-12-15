@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { METHOD_MODIFIERS, STRUCTURE_CYCLE_DAYS_PER_FLOOR } from "../constants";
-import { PHASE_COLD_RESPONSE, coldMonthFactor } from "../weather";
+import { ASTANA, PHASE_COLD_RESPONSE, coldMonthFactor } from "../weather";
 import { DEFAULT_PRODUCTIVITY } from "../constants";
 import { BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL } from "../assumptions";
 import { applyNormCoefficient, normCoefficient } from "../durationCalculator";
@@ -39,10 +39,19 @@ describe("method factors agree with the norm", () => {
   // AAC blocks in this engine mean an RC frame with AAC infill - the comment
   // on STRUCTURE_CYCLE_DAYS_PER_FLOOR says so. The frame is monolithic, so
   // the structural leg is the monolithic one; the infill is ENVELOPE.
+  // Asserting that AAC_BLOCKS.structureDurationFactor === NORM_METHOD_FACTOR
+  // .MONOLITHIC proves nothing: constants.ts assigns that symbol literally, so
+  // the test compared a constant with itself through two imports. What is
+  // worth pinning is the behaviour - an RC frame with AAC infill schedules its
+  // frame like the RC frame it is, and not like masonry.
   it("treats an RC frame with AAC infill as an RC frame", () => {
     expect(METHOD_MODIFIERS.AAC_BLOCKS.structureDurationFactor).toBe(
-      NORM_METHOD_FACTOR.MONOLITHIC
+      METHOD_MODIFIERS.REINFORCED_CONCRETE.structureDurationFactor
     );
+    expect(METHOD_MODIFIERS.AAC_BLOCKS.structureDurationFactor).toBeLessThan(
+      METHOD_MODIFIERS.MASONRY_BLOCKWORK.structureDurationFactor
+    );
+    expect(NORM_METHOD_FACTOR.MONOLITHIC).toBe(1);
   });
 
   // Corroborated twice over, so deliberately left alone: volumetric-block is
@@ -153,9 +162,21 @@ describe("the preparatory period scales with the object", () => {
   // pupils against half a month for a 9-storey block.
   it("is far longer for a school than for a block of flats", () => {
     expect(preparatoryWorkingDays(4000, false)).toBeLessThan(
-      preparatoryWorkingDays(8000, true)
+      preparatoryWorkingDays(13000, true)
     );
-    expect(preparatoryWorkingDays(8000, true)).toBeGreaterThanOrEqual(60);
+    // 13,000 m² is about 51.4 thousand m³ at a 4 m storey height, which is
+    // the norm's 900-pupil row: 3 months of preparatory works.
+    expect(preparatoryWorkingDays(13000, true)).toBeGreaterThanOrEqual(60);
+  });
+
+  // The middle band exists. An earlier version of this table collapsed the
+  // 50-pupil and 300-pupil rows into one 1-month band and lost the fact that
+  // 300 pupils is TWO months.
+  it("has three institutional bands, not two", () => {
+    const bands = new Set(
+      [1000, 5000, 13000].map((a) => preparatoryWorkingDays(a, true))
+    );
+    expect(bands.size).toBe(3);
   });
 });
 
@@ -178,11 +199,61 @@ describe("the winter penalty is a cure, not a surcharge", () => {
     expect(coldMonthFactor(0, masonry)).toBe(masonry.measuresFactor);
   });
 
+  // Asserting STRUCTURE_CYCLE_DAYS_PER_FLOOR.REINFORCED_CONCRETE === 10 said
+  // nothing about WHERE the cure stretch is applied, which is what the test
+  // was named for. The double-count it warns against - the cure charged
+  // inside the floor cycle as well as in coldMonthFactor - would leave that
+  // constant at 10 and still pay for the winter twice.
+  //
+  // The property that actually holds the line: the per-floor cycle is
+  // climate-blind. The same project in Astana and with no city at all must
+  // produce the same structural WORK CONTENT, with every day of difference
+  // arriving through the weather allowance and none of it baked into the
+  // cycle.
   it("charges the winter once, not twice", () => {
-    // The cure stretch lives here and nowhere else. If it were applied inside
-    // the floor cycle as well, the same winter would be paid for twice - the
-    // double-count the ARH research warned about explicitly.
-    expect(STRUCTURE_CYCLE_DAYS_PER_FLOOR.REINFORCED_CONCRETE).toBe(10);
+    const base = {
+      totalAreaSqm: 8000,
+      numberOfFloors: 9,
+      numberOfUnits: 96,
+      numberOfBasements: 0,
+      crewSize: 4,
+      crews: 4,
+      productivityRates: DEFAULT_PRODUCTIVITY,
+      constructionMethod: "REINFORCED_CONCRETE" as const,
+      buildingType: "RESIDENTIAL_APARTMENT" as const,
+      startDate: new Date("2027-04-01"),
+      workingDaysPerWeek: 5,
+    };
+
+    const structureOf = (s: ReturnType<typeof generate>) =>
+      s.tasks.filter((t) => t.phase === "STRUCTURE");
+
+    const noClimate = structureOf(generate(base));
+    const astana = structureOf(generate({ ...base, climate: ASTANA }));
+
+    expect(noClimate.length).toBeGreaterThan(0);
+    expect(noClimate.length).toBe(astana.length);
+
+    // Guard against the test passing vacuously. The first version of this
+    // test set a `city` field the engine does not read, so both runs were
+    // climate-free and every assertion below held for nothing.
+    const charged = astana.filter((t) => (t.weatherDelayDays ?? 0) > 0);
+    expect(charged.length).toBeGreaterThan(0);
+
+    // The work content is IDENTICAL. The engine deliberately keeps the
+    // allowance out of durationDays so a planner sizing a gang reads the work
+    // and not the waiting - which means the cycle is climate-blind, and every
+    // day the winter costs has to arrive through weatherDelayDays. If the
+    // cure were also applied inside the floor cycle, these would diverge.
+    for (const [i, warm] of noClimate.entries()) {
+      expect(astana[i].durationDays, astana[i].code).toBe(warm.durationDays);
+      expect(warm.weatherDelayDays ?? 0, warm.code).toBe(0);
+    }
+
+    // And the winter announces itself in the basis, in °C, wherever charged.
+    for (const t of charged) {
+      expect(t.durationBasis ?? "", t.code).toMatch(/°C/);
+    }
   });
 });
 
@@ -283,9 +354,11 @@ describe("consent and site setup reach the schedule", () => {
 
   it("gives a school far more site setup than a block of flats", () => {
     const flats = generate(base).tasks.find((t) => t.code === "S1")!;
-    const school = generate({ ...base, buildingType: "EDUCATION" }).tasks.find(
-      (t) => t.code === "S1"
-    )!;
+    const school = generate({
+      ...base,
+      totalAreaSqm: 13000,
+      buildingType: "EDUCATION",
+    }).tasks.find((t) => t.code === "S1")!;
     expect(flats.durationDays).toBeLessThan(school.durationDays);
     expect(school.durationDays).toBeGreaterThanOrEqual(60);
   });
@@ -298,7 +371,9 @@ describe("the sourced figures reach the reader", () => {
     for (const n of NORMATIVE_VALUES) {
       expect(n.source.length, n.code).toBeGreaterThan(10);
       expect(n.status).toBe("SOURCED – published figure");
-      expect(["NORMATIVE", "OBSERVED"]).toContain(n.kind);
+        expect(["NORMATIVE", "OBSERVED", "DERIVED", "PRACTICE"]).toContain(
+        n.kind
+      );
     }
   });
 
@@ -306,11 +381,18 @@ describe("the sourced figures reach the reader", () => {
   // building should take; a statistic says how long one did. Pooling them
   // would reintroduce exactly the error that makes Destatis' 27 months
   // useless as a target.
-  it("keeps normative and observed apart", () => {
-    const observed = NORMATIVE_VALUES.filter((n) => n.kind === "OBSERVED");
-    const normative = NORMATIVE_VALUES.filter((n) => n.kind === "NORMATIVE");
-    expect(observed.length).toBeGreaterThan(0);
-    expect(normative.length).toBeGreaterThan(0);
+  it("keeps normative, observed and derived apart", () => {
+    const kinds = new Set(NORMATIVE_VALUES.map((n) => n.kind));
+    expect(kinds.has("OBSERVED")).toBe(true);
+    expect(kinds.has("NORMATIVE")).toBe(true);
+    // The distinction that gets lost when everything is filed as "sourced": a
+    // derived figure carries a real citation and is still not a published
+    // number. The method factors and the preparatory periods are both ratios
+    // and conversions this engine computed, not rows anyone printed.
+    expect(kinds.has("DERIVED")).toBe(true);
+    for (const n of NORMATIVE_VALUES.filter((v) => v.kind === "DERIVED")) {
+      expect(n.what, n.code).toMatch(/DERIVED/);
+    }
   });
 
   it("does not quietly relabel an assumption as a source", () => {

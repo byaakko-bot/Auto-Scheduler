@@ -62,8 +62,21 @@ export const COLD_TOLERANT_ACTIVITIES: Record<string, number> = {
   ST1: -20, // frame erection: steel, precast, AAC panels, module setting
   ST2: -20,
   ST4: -20, // inter-module seals, applied dry
-  F2: 5, // basement walls are cast in situ, so they are not tolerant
 };
+
+/**
+ * Activities that are wet work even inside an otherwise dry network.
+ *
+ * A basement wall is in-situ reinforced concrete whatever the frame above it
+ * is made of, so it takes its phase's regime rather than the dry-erection
+ * tolerance. This used to be expressed by giving F2 an entry of +5 in
+ * COLD_TOLERANT_ACTIVITIES, which worked while thresholds were a single
+ * number and broke the moment they became a regime: the tolerance path turned
+ * that +5 into a hard STOP at +5 °C, so basement walls in a modular or
+ * precast job lost their whole winter - reinstating, for exactly one
+ * activity, the deleted-season behaviour this model exists to remove.
+ */
+export const WET_DESPITE_DRY_NETWORK = new Set(["F2"]);
 
 /**
  * How a phase responds to cold: when measures start, how much they cost, and
@@ -135,7 +148,11 @@ export function coldResponseFor(
   phase: string,
   isDryStructure: boolean
 ): ColdRegime | null {
-  if (isDryStructure && activityCode in COLD_TOLERANT_ACTIVITIES) {
+  if (
+    isDryStructure &&
+    !WET_DESPITE_DRY_NETWORK.has(activityCode) &&
+    activityCode in COLD_TOLERANT_ACTIVITIES
+  ) {
     return {
       measuresBelowC: COLD_TOLERANT_ACTIVITIES[activityCode],
       measuresFactor: 1.1,
@@ -181,18 +198,58 @@ export function isWeatherBlocked(
  */
 export function coldPenaltyDays(
   monthMeansAcrossSpan: number[],
-  response: ColdRegime
+  response: ColdRegime,
+  contentDays?: number
 ): number {
-  let lost = 0;
+  // `contentDays` is the activity's WORK CONTENT - the days of actual work,
+  // before any winter allowance. The months are sampled across the ELAPSED
+  // span, because that is what decides which months the activity runs
+  // through, but the stretch is charged on the content.
+  //
+  // Charging it on the elapsed span instead charges the winter on top of
+  // itself: the engine re-solves with the allowance added, hands the longer
+  // span back, and stretches the days the stretch itself created. With
+  // (factor - 1) per elapsed day that diverged outright - a 20-day winter
+  // frame activity ran 28 -> 68 -> 124 -> 202 -> 311 -> 464 days and stopped
+  // only because the pass limit ran out. With (1 - 1/factor) per elapsed day
+  // it converges on the right answer, but approaches it from below over about
+  // seven passes, and the engine runs six - so the number a planner saw would
+  // have depended on the iteration limit.
+  //
+  // Charging the content directly lands on the same fixed point in one pass:
+  // a span of W content days at factor f settles at f x W elapsed days.
+  let stoppedDays = 0;
+  let factorSum = 0;
+  let workableDays = 0;
+
   for (const mean of monthMeansAcrossSpan) {
     if (response.stopBelowC !== null && mean < response.stopBelowC) {
-      lost += 1;
-    } else if (mean < response.measuresBelowC) {
-      lost += coldMonthFactor(mean, response) - 1;
+      stoppedDays += 1; // the whole day is gone
+    } else {
+      // coldMonthFactor returns 1 where the month costs nothing, so it is
+      // asked unconditionally rather than gated on the measures threshold - a
+      // cure lengthens from +15 °C down, well before measures begin.
+      factorSum += coldMonthFactor(mean, response);
+      workableDays += 1;
     }
   }
-  return lost;
+
+  if (workableDays === 0) return stoppedDays;
+
+  const meanFactor = factorSum / workableDays;
+  // Fall back to the elapsed span only when no content is supplied, which
+  // keeps the function usable on its own in tests.
+  const content = contentDays ?? workableDays;
+  const share = workableDays / monthMeansAcrossSpan.length;
+  const stretch = content * share * (meanFactor - 1);
+  // Rounded before it reaches the caller's Math.ceil. A factor of exactly 2.4
+  // makes (factor - 1) 1.4000000000000001 in binary floating point, so a
+  // 20-day activity came to 28.000000000000004 days of penalty and got
+  // ceilinged up to 29 - one phantom day per activity, from arithmetic noise
+  // rather than from any decision about the weather.
+  return stoppedDays + Math.round(stretch * 1e6) / 1e6;
 }
+
 
 /** Months a trade with this stop temperature cannot work, as month indices. */
 export function blockedMonths(minTempC: number, climate: Climate): number[] {

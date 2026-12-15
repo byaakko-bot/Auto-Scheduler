@@ -168,6 +168,17 @@ export interface ProjectInputs {
    * everything to two shifts earns 10% and to three shifts 20%.
    */
   shiftPattern?: "BASELINE" | "TWO_SHIFT" | "THREE_SHIFT";
+  /**
+   * Storeys in the whole building, for the norm's low-rise test.
+   *
+   * Distinct from `numberOfFloors` because per-location scheduling splits a
+   * stack into one set of activities per floor and sets `numberOfFloors` to 1
+   * on each. Reading the storey test off that made every activity of a
+   * nine-storey tower look like a bungalow and earned it the x0.7 low-rise
+   * coefficient - a 30% discount on the whole programme, applied silently and
+   * only when a planner turned per-location scheduling on.
+   */
+  normStoreys?: number;
   nearCriticalThreshold?: number;
   watchThreshold?: number;
   /**

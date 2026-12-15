@@ -41,7 +41,7 @@ function inputs(over: Partial<ProjectInputs> = {}): ProjectInputs {
   } as unknown as ProjectInputs;
 }
 
-describe("weather defers rather than stretches", () => {
+describe("weather stretches, and defers only where work genuinely stops", () => {
   it("does not start weather-sensitive work inside a closed season", () => {
     const schedule = new ScheduleEngine(inputs()).generate();
 
@@ -71,8 +71,14 @@ describe("weather defers rather than stretches", () => {
       inputs({ startDate: new Date("2027-04-01") })
     ).generate();
 
-    expect(autumn.projectDurationWorkingDays).toBeGreaterThan(
-      spring.projectDurationWorkingDays
+    // The finish date, not the working-day count. Elapsed working days are
+    // measured from each project's own start, and under a stretch model they
+    // are not monotonic in the start date - which of the two spends more of
+    // its structural work in the cold depends on where the activities land,
+    // not on which month the job began. The handover date is monotonic and is
+    // the figure a planner is held to.
+    expect(autumn.projectEndDate.getTime()).toBeGreaterThan(
+      spring.projectEndDate.getTime()
     );
   });
 

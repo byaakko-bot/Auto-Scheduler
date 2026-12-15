@@ -91,6 +91,11 @@ export async function GET(
       calendar,
       dataDateOffset,
       intervals: 24,
+      // Without this the задел overlay is dead: normativeCurveAt returns null
+      // for an undefined building type, so the published progress curve - the
+      // only external check the engine has on its own S-curve shape - never
+      // reached a single response.
+      buildingType: project.buildingType,
     });
 
     const actualPctNow =

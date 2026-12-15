@@ -180,17 +180,28 @@ describe("Astana's working season", () => {
     expect(autumn.projectEndDate.getTime()).toBeGreaterThan(
       spring.projectEndDate.getTime()
     );
-    // This assertion flipped when the model stopped deleting the winter.
+    // There is deliberately NO assertion ordering the two working-day totals,
+    // and that is a correction of this test rather than a gap in it.
     //
-    // Under the old binary model the September job waited out the cold and so
-    // counted none of it: it reported FEWER working days while handing over
-    // months later. Now the cold is worked through under winter measures, so
-    // those days are on the programme where a planner can see them and price
-    // them. A September start costs more on both figures, which is what a
-    // Kazakh contractor would tell you.
-    expect(autumn.projectDurationWorkingDays).toBeGreaterThan(
-      spring.projectDurationWorkingDays
-    );
+    // The assertion was "<" under the old deferral model, was flipped to ">"
+    // when the model started stretching instead, and would have to flip back
+    // now that the cure applies from +15 °C rather than +5 °C. A number that
+    // has to be re-flipped every time the model changes was never testing a
+    // property; it was recording whichever way the code happened to run.
+    //
+    // Under a stretch model the working-day total is not monotonic in the
+    // start date: it depends on which activities land in which months, and a
+    // spring start can easily spend more of its structural work in the cold
+    // than an autumn one. The finish date asserted above IS monotonic, is
+    // what a planner is held to, and is the claim this test makes.
+    //
+    // What is still worth pinning is that neither start is absurd.
+    for (const s of [spring, autumn]) {
+      expect(s.projectDurationWorkingDays).toBeGreaterThan(0);
+      expect(s.projectDurationWorkingDays).toBeLessThan(
+        Math.min(spring.projectDurationWorkingDays, autumn.projectDurationWorkingDays) * 1.5
+      );
+    }
   });
 
   it("reports how much of the programme is weather", () => {
@@ -255,8 +266,15 @@ describe("thresholds by trade", () => {
   );
 
   it("treats a cast basement wall as wet even in a dry network", () => {
-    // F2 is in-situ reinforced concrete whatever the frame above it is.
-    expect(minTempFor("F2", "FOUNDATIONS", true)).toBe(5);
+    // F2 is in-situ reinforced concrete whatever the frame above it is, so it
+    // takes its phase's regime - which, like all concrete now, has no stop
+    // temperature at all. It used to return +5 here, and that +5 was being
+    // read as a hard STOP once thresholds became regimes, so basement walls
+    // in a precast or modular job silently lost their whole winter.
+    expect(minTempFor("F2", "FOUNDATIONS", true)).toBe(
+      minTempFor("F2", "FOUNDATIONS", false)
+    );
+    expect(minTempFor("F2", "FOUNDATIONS", true)).toBeNull();
     expect(minTempFor("ST1", "STRUCTURE", true)).toBe(-20);
   });
 });

@@ -21,6 +21,7 @@ import {
 } from "./locations";
 import {
   describeBlockedMonths,
+  coldMonthFactor,
   coldPenaltyDays,
   coldResponseFor,
   describeMonths,
@@ -209,14 +210,26 @@ export class ScheduleEngine {
         const day = workingDayDate(this.inputs.startDate, offset, this.calendar);
         means.push(climate.monthlyMeanC[day.getUTCMonth()]);
       }
-      const penalty = Math.ceil(coldPenaltyDays(means, response));
+      const penalty = Math.ceil(
+        coldPenaltyDays(means, response, task.durationDays)
+      );
 
       const existing = out.get(task.code);
       const previousDays = existing?.days ?? 0;
       const previousDefer = existing?.deferTo ?? 0;
       // Allowances only ever grow, which is what makes the iteration settle.
       const days = Math.max(penalty, previousDays);
-      const deferTo = Math.max(startOffset, previousDefer);
+      // Only a trade with a stop temperature can defer at all. Without this
+      // the field was written for every activity whose ES was past day zero,
+      // because deferTo fell back to node.es, and the basis then told a
+      // planner the activity "waits for a month its trade can work in" when
+      // it had waited for nothing. It also inflated the deferred-task count
+      // in the weather summary - ten tasks reported where four trades carry a
+      // stop temperature at all.
+      const canDefer = response.stopBelowC !== null;
+      const deferTo = canDefer
+        ? Math.max(startOffset, previousDefer)
+        : previousDefer;
 
       if (days > previousDays || deferTo > previousDefer) {
         const stopped =
@@ -224,16 +237,37 @@ export class ScheduleEngine {
             ? `stops below ${response.stopBelowC} °C in ${climate.name} ` +
               `(${describeBlockedMonths(response.stopBelowC, climate)})`
             : `never stops for cold in ${climate.name}`;
-        const measures = describeMonths(measuresMonths(response, climate));
-        const why =
-          `${task.phase.toLowerCase()} ${stopped}, and works under winter ` +
-          `measures below ${response.measuresBelowC} °C in ${measures}, ` +
-          `which costs about ` +
-          `${Math.round((response.measuresFactor - 1) * 100)}% more time`;
+        const monthsUnderMeasures = measuresMonths(response, climate);
+        let why = `${task.phase.toLowerCase()} ${stopped}`;
+
+        if (monthsUnderMeasures.length > 0) {
+          // The cost is read back off the same function that charges it,
+          // month by month, instead of quoting measuresFactor. For a trade
+          // with a cure that factor is not what the engine charges at all -
+          // the frame's measures factor is 1.25 while its cure stretch runs
+          // to 2.4, so the basis told a planner "about 25% more time" beside
+          // a number built from 140%.
+          const factors = monthsUnderMeasures.map((m) =>
+            coldMonthFactor(climate.monthlyMeanC[m], response)
+          );
+          const low = Math.round((Math.min(...factors) - 1) * 100);
+          const high = Math.round((Math.max(...factors) - 1) * 100);
+          const cost = low === high ? `${low}%` : `${low}-${high}%`;
+          const mechanism =
+            response.cureShare === undefined
+              ? `works under winter measures below ${response.measuresBelowC} °C`
+              : `cures more slowly as it gets colder, under winter measures ` +
+                `below ${response.measuresBelowC} °C,`;
+          why +=
+            `, and ${mechanism} in ${describeMonths(monthsUnderMeasures)}, ` +
+            `which costs about ${cost} more time`;
+        }
+
         out.set(task.code, {
           days,
           why,
-          deferTo: deferTo > node.es || deferTo > previousDefer ? deferTo : existing?.deferTo,
+          // Only a real deferral is recorded - see canDefer above.
+          deferTo: canDefer && deferTo > 0 ? deferTo : existing?.deferTo,
         });
         out.grew = true;
       }

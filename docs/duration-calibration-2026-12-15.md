@@ -2,7 +2,7 @@
 
 **Engine files read:** `/Users/sandro/Projects/Buildora/src/engine/assumptions.ts`, `/Users/sandro/Projects/Buildora/src/engine/productivity.ts`, `/Users/sandro/Projects/Buildora/src/engine/weather.ts` (plus `constants.ts`, `activityRates.ts`, `durationCalculator.ts` for the assumption→code bindings).
 
-**Scope note on verification.** 144 research items were verified across three blocks: 131 CONFIRMED, 12 MISQUOTED, 1 UNVERIFIABLE, 0 FABRICATED. Section 1 carries only CONFIRMED items and the MISQUOTED items where the corrected value is used and labelled. Everything struck out is in Section 2.
+**Scope note on verification.** 144 research items were verified across three blocks. Counting the verifiers' own per-item verdicts gives **137 CONFIRMED, 6 MISQUOTED, 1 UNVERIFIABLE, 0 FABRICATED**. The figure first written here - 131 CONFIRMED, 12 MISQUOTED - was the synthesising agent's recount and does not match the per-verdict record; the per-verdict count is authoritative and is what `src/engine/normative.ts` cites. Section 1 carries only CONFIRMED items and the MISQUOTED items where the corrected value is used and labelled. Everything struck out is in Section 2.
 
 **Convention.** Figures I computed are marked **[DERIVED]** and are not published by any source. Where two sources disagree I print both.
 
@@ -386,3 +386,56 @@ Grounded in what the literature's successful fits actually used:
 12. **Start collecting your own records now, to the field list in §4.5.** Nothing else on this list produces a model, and every month of delay is a month of records not captured. Start with construction start date, handover date, baseline-vs-actual per milestone, and the reason for every revision — the four fields that every public dataset is missing and that only you can generate.
 
 13. **Fit a Bromilow curve last, if at all, and only as a sanity check.** Per Vazquez, B is a property of the activity network's serial/parallel ratio, not of the country — and Buildora already computes that network. Fitting a single national exponent would be a step down in resolution from what the engine already does. If a check on total duration is wanted, compute SP% from the generated network and use it to bound expected B rather than fitting one.
+
+---
+
+## 6. Corrections applied after adversarial review (2026-12-15)
+
+The calibration was reviewed by an independent adversarial pass instructed to
+refute rather than confirm. It returned 35 candidate findings; 32 were
+confirmed, 3 refuted. Everything below was wrong in the first implementation
+of this calibration and has been fixed. It is recorded because a calibration
+whose errors are invisible is worth less than one whose errors are listed.
+
+### Arithmetic that did not do what it said
+
+| What | Effect |
+|---|---|
+| The winter stretch was charged per **elapsed** day of a span that already contained the previous pass's allowance, so the cold was charged on top of itself. With a factor above 2 there was **no fixed point** — a 20-day winter frame activity ran 28 → 68 → 124 → 202 → 311 → 464 days and stopped only because the iteration limit ran out. | Weather days on an Astana 9-storey frame were **282**; they are **101**. The stretch is now charged on work content, which lands on the correct fixed point (elapsed = factor × content) in a single pass. |
+| The graded cure table was unreachable. `coldMonthFactor` returned 1 above the +5 °C measures threshold and only then consulted the table, where every temperature below +5 fell through to the deepest band — a step function, with the 15–10 °C and 10–5 °C rows dead. | A cure lengthens from about +15 °C down; measures begin at +5 °C. Two different temperatures, now treated separately. |
+| `F2` (basement walls) carried a `+5` entry in the cold-tolerant map meaning "not tolerant". When thresholds became regimes, that +5 was read as a hard **stop**, so basement walls in a precast or modular job lost their whole winter — reinstating, for one activity, the deleted-season behaviour this work exists to remove. | Now excluded explicitly; F2 takes its phase's regime in any network. |
+| The low-rise ×0.7 coefficient read `numberOfFloors`, which per-location scheduling sets to **1** on every per-floor copy of a stack. Every activity of a nine-storey tower qualified as low-rise. | A silent 30% discount on the whole programme, appearing only when a planner turned per-location scheduling on. Now reads the building's own storey count. |
+| The задел overlay read one period early (the published figures are cumulative percentages at the **end** of each month) and never reached production at all, because the live caller did not pass a building type. | Both fixed; the only external check on the engine's S-curve shape now actually runs. |
+
+### Sources cited for things they do not say
+
+| What | Correction |
+|---|---|
+| The Kazakh expertise leg cited **Order No. 265 cl. 78** — a clause verification had specifically **struck out**. | The periods come from Правила, Order No. 240 of 15 May 2026 (reg. 38739), cl. 12, 12-1, 28–34, 82, 88. |
+| The Georgia consent profile summed 10 + 17 + 20 = 47 working days, taking legs from **both** permit routes at once. | The two-stage default is 10 + 20 = 30; the three-stage route is 10 + 17 + 5 = 32. Either is defensible; their sum is not. |
+| `PREPARATORY_PERIOD_INSTITUTIONAL` collapsed the 50-pupil and 300-pupil rows into one 1-month band, losing the fact that 300 pupils is **2** months — and keyed on floor area where the norm keys on **building volume**. | Three bands restored; the volume-to-area conversion is now a registered assumption rather than a silent one. |
+| `ZADEL_CURVE_SCHOOL` turned the source extract's "… 100" ellipsis into two adjacent data points, inventing a 42-point jump in one month. | The series now stops where the reading stops and marks the rest absent. |
+| The method factors and preparatory periods were filed as "SOURCED – published figure" when both are **derived** — the norm publishes months, not ratios. | A `DERIVED` kind now exists, and the distinction reaches the Sources sheet. |
+| The winter-measures surcharges (1.25 / 1.30 / 1.20) sat inside entries whose only annotation was a normative citation, though **no source gives a winter-measures surcharge for any trade**. | Registered as `WINTER_MEASURES_FACTOR`, labelled an assumption. |
+| The +5 °C trigger was cited to VDZ B 21 **Tafel 1**, which is the fresh-concrete placing minimum, not the measures threshold. | Re-cited to Part A §1. |
+| `MASONRY_STOP_TEMP` claimed to be "the only genuine numeric stop temperature found for any trade" while the same file set a +1 °C stop for roof membranes. | Reworded: masonry is the only floor on the *work*; the membrane figure is a product's minimum application temperature. |
+
+### Refuted, and therefore left alone
+
+- That `COLD_CURE_FACTOR` is mislabelled as normative. The 3× is the quotient of two rows of a standard's minimum-curing table, not an engine computation, and the practice provenance is named in the source string the Sources sheet prints.
+- That defaulting Kazakh expertise to the 3rd responsibility level is wrong. **Nothing in this research states the criteria that assign a building to a level**, so 45 working days would assert a classification the evidence does not support. The 30 stands, now labelled an assumption with its alternatives named.
+- That the middle duration return path fails to re-impose a floor after the coefficient.
+
+### Still open
+
+The engine measures **1.7–2.1× the norm** across all eight Табл. Б.5.1.1 rows at
+four crews. Correcting the method cycles tightened the spread and fixed the
+ordering but did not move the level. The leading hypothesis remains that the
+norm's durations assume two shifts on main machines where the engine's rates are
+single-shift. **No correction factor has been applied** — doing so would invent a
+rate silently and destroy the only external check the engine has.
+
+The cure table is keyed on the concrete's **surface** temperature and is being
+fed the month's **mean air** temperature, which overstates the penalty. It is
+left high rather than tuned, because no source gives an air-to-surface offset;
+see the comment on `COLD_CURE_FACTOR`.
