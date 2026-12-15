@@ -133,17 +133,25 @@ export function extractionJsonSchema() {
     valued({ type: ["number", "null"] }, description);
   const i = (description: string) =>
     valued({ type: ["integer", "null"] }, description);
+  // Text spends no union: an empty string says "not stated" without ambiguity,
+  // because "" is not a rival reading of a name or a city the way 0 is a rival
+  // reading of a basement count.
   const s = (description: string) =>
-    valued({ type: ["string", "null"] }, description);
+    valued(
+      { type: "string" },
+      `${description} An empty string if the document does not say.`
+    );
   // A nullable enum is a union, not a multi-typed enum. Written as
   // `{type: ["string","null"], enum: [...values, null]}` the API's schema
   // compiler rejects the whole request before the model reads anything:
   // "Enum value 'RESIDENTIAL_APARTMENT' does not match declared type
   // '['string','null']'". anyOf is in the documented subset; this is not.
+  // An enum says "not stated" with the empty string for the same reason, which
+  // also keeps the allowed values enforced rather than loosening to free text.
   const e = (values: readonly string[], description: string) =>
     valued(
-      { anyOf: [{ type: "string", enum: [...values] }, { type: "null" }] },
-      description
+      { type: "string", enum: [...values, ""] },
+      `${description} An empty string if the document does not say - never the closest guess.`
     );
 
   return {
