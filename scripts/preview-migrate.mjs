@@ -36,9 +36,24 @@ if (!env.DIRECT_URL) {
   env.DIRECT_URL = env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL;
 }
 
-console.log("[preview-migrate] applying migrations to this preview's database");
+/*
+ * `prisma migrate deploy` cannot build this database. The migration history
+ * has no migration that creates the base tables - the earliest one alters
+ * Project, which a fresh database does not have - so a from-scratch apply dies
+ * on the first migration with "relation \"Project\" does not exist". The
+ * original schema was applied without being captured as a migration.
+ *
+ * A preview database is thrown away with its deployment and has no history
+ * worth keeping, so push the schema straight from schema.prisma instead. That
+ * leaves the real gap untouched and visible: production still cannot be
+ * rebuilt from prisma/migrations, which is a separate thing to fix.
+ */
+console.log("[preview-migrate] pushing the schema to this preview's database");
 try {
-  execSync("npx prisma migrate deploy", { stdio: "inherit", env });
+  execSync("npx prisma db push --skip-generate --accept-data-loss", {
+    stdio: "inherit",
+    env,
+  });
   console.log("[preview-migrate] done");
 } catch {
   // A preview that cannot migrate should still build. It will render the
