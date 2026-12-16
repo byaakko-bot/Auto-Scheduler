@@ -18,7 +18,9 @@ export default async function SchedulePage({
 }: {
   params: { id: string };
 }) {
-  const { tasks, deps, fit } = await getProjectScheduleData(params.id);
+  const { tasks, deps, fit, targetEndDate } = await getProjectScheduleData(
+    params.id
+  );
 
   if (tasks.length === 0) {
     return (
@@ -88,7 +90,10 @@ export default async function SchedulePage({
       </div>
       {fit ? (
         <div className="px-8 pt-4">
-          <ScheduleFitSummary fit={fit as unknown as FitSummary} />
+          <ScheduleFitSummary
+            fit={fit as unknown as FitSummary}
+            currentTargetEndDate={targetEndDate}
+          />
         </div>
       ) : null}
       <GanttChart projectId={params.id} payload={payload} />

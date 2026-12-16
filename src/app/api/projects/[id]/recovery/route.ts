@@ -1,6 +1,7 @@
 import { fail, handleError, ok } from "@/lib/api";
 import { loadNetwork } from "@/lib/schedule";
-import { offsetOfDate } from "@/engine/calendarEngine";
+import { offsetOfDate,
+  deadlineOffset } from "@/engine/calendarEngine";
 import { bindingFor } from "@/engine/activityRates";
 import { buildRateLookup } from "@/engine/productivity";
 import { cycleFloorDays } from "@/engine/constants";
@@ -34,8 +35,11 @@ export async function GET(
       ? Number(url.searchParams.get("crewCostPerDay"))
       : undefined;
 
-    const deadline =
-      offsetOfDate(project.startDate, project.targetEndDate, calendar) + 1;
+    const deadline = deadlineOffset(
+      project.startDate,
+      project.targetEndDate,
+      calendar
+    );
 
     const lookup = buildRateLookup();
     const scalable = new Map<string, ScalableActivity>();
@@ -97,7 +101,12 @@ export async function GET(
 
     // Solve once to learn the shortfall, then generate options against it.
     const probe = generateRecoveryPlan({ ...input, scalable: new Map() });
-    const shortfall = Math.max(0, probe.baselineDurationDays - deadline);
+    // No target date means nothing to recover TO: the plan still reports the
+    // options, it just has no shortfall to close.
+    const shortfall =
+      deadline === undefined
+        ? 0
+        : Math.max(0, probe.baselineDurationDays - deadline);
 
     const withTarget = generateRecoveryPlan(
       input,

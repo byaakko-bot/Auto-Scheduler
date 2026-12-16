@@ -306,6 +306,14 @@ export async function POST(
                   winterMeasures: fit.levers.winterMeasures,
                   workingDaysPerWeek: fit.levers.workingDaysPerWeek,
                 },
+                // What the planner had already set. Without it a reader cannot
+                // tell an ESCALATION from the project's own resourcing, and the
+                // panel listed a six-day week the planner already worked as a
+                // measure "holding it takes".
+                baseline: {
+                  crews: fit.baseline.crews,
+                  workingDaysPerWeek: fit.baseline.workingDaysPerWeek,
+                },
                 overrunWorkingDays: fit.overrunWorkingDays,
                 overrunCalendarDays: fit.overrunCalendarDays,
                 criticalPathComposition: fit.criticalPathComposition.map(
@@ -313,7 +321,10 @@ export async function POST(
                 ),
                 explanation: fit.explanation,
                 targetEndDate: project.targetEndDate?.toISOString() ?? null,
-                forecastEndDate: schedule.projectEndDate.toISOString(),
+                // The last day work is actually done, not the zero-duration
+                // completion milestone that the solver dates a working day
+                // later - which made a met target sit beside a forecast after it.
+                forecastEndDate: fit.forecastEndDate.toISOString(),
                 computedAt: new Date().toISOString(),
               }
             : Prisma.DbNull,

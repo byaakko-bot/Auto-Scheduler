@@ -1,7 +1,8 @@
 import { db } from "@/lib/prisma";
 import { fail, handleError, ok } from "@/lib/api";
 import { loadNetwork } from "@/lib/schedule";
-import { offsetOfDate, workingDayDate } from "@/engine/calendarEngine";
+import { offsetOfDate,
+  deadlineOffset, workingDayDate } from "@/engine/calendarEngine";
 import { solve } from "@/engine/cpmSolver";
 import {
   physicalProgress,
@@ -49,8 +50,11 @@ export async function GET(
         actualQuantity: t.actualQuantity ?? undefined,
       }));
 
-    const deadline =
-      offsetOfDate(project.startDate, project.targetEndDate, calendar) + 1;
+    const deadline = deadlineOffset(
+      project.startDate,
+      project.targetEndDate,
+      calendar
+    );
 
     const baseline = solve(
       nodes.map((n) => ({ ...n, predecessors: n.predecessors.map((p) => ({ ...p })) })),

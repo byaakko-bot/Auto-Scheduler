@@ -1,7 +1,8 @@
 import { db } from "@/lib/prisma";
 import { fail, handleError, ok } from "@/lib/api";
 import { loadNetwork } from "@/lib/schedule";
-import { offsetOfDate, workingDayDate } from "@/engine/calendarEngine";
+import { offsetOfDate,
+  deadlineOffset, workingDayDate } from "@/engine/calendarEngine";
 import { evaluateScenario, type ScenarioChange } from "@/engine/scenario";
 
 export const dynamic = "force-dynamic";
@@ -26,8 +27,11 @@ export async function GET(
     if (!loaded) return fail("Project not found", 404);
     const { project, nodes, calendar, tasks } = loaded;
 
-    const deadline =
-      offsetOfDate(project.startDate, project.targetEndDate, calendar) + 1;
+    const deadline = deadlineOffset(
+      project.startDate,
+      project.targetEndDate,
+      calendar
+    );
 
     const changes: ScenarioChange[] = scenario.changes.map((c) => ({
       kind: c.kind as ScenarioChange["kind"],

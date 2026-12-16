@@ -218,23 +218,30 @@ model Project {
   /// scheduled as building-wide activities makes every trade wait for the
   /// whole building to top out, which measured 1.70-2.12x the Kazakh duration
   /// norm against 1.11-1.43x floor by floor.
+  perLocation        Boolean?
   /// Tri-state, like perLocation. Null means nobody has said and the fit
   /// search decides; true/false are a planner's explicit choice. True means
   /// the job is worked through the cold under heating and hoarding, so
-  /// concrete cures at +15 °C instead of the month's mean air temperature.
+  /// concrete cures at +15 °C instead of the month's mean air temperature and
+  /// the trades with a hard cold stop work through the month instead of
+  /// waiting for spring.
   winterMeasures     Boolean?
   /// What the fit search concluded: whether the target was held, the levers
   /// it took, and the overrun with its causes where it was not. Recorded
   /// BESIDE the planner's stated crews/measures/week rather than overwriting
   /// them - those are the question, this is the answer.
   fitSummary         Json?
-  perLocation        Boolean?
   // Volumetric modules. Stated rather than derived: a one-bedroom flat is
   // often one module and a three-bedroom house three or four, so floor area
   // alone cannot say. Modular projects only.
   moduleCount        Int?
   startDate          DateTime
-  targetEndDate      DateTime
+  /// Nullable: a planner who has not set a completion date has not set one.
+  /// A NOT NULL column here meant clearing the field in settings returned a
+  /// 500, and the create route invented start + 365 days to satisfy it - a
+  /// date nobody chose, which the fit search then escalated crews and winter
+  /// measures to hold.
+  targetEndDate      DateTime?
   actualEndDate      DateTime?
   workingDaysPerWeek Int                @default(5)
   workingHoursPerDay Int                @default(8)

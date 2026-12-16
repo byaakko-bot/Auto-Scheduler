@@ -68,6 +68,23 @@ export async function GET(
       permitsObtained: project.permitsObtained,
       procurementPlaced: project.procurementPlaced,
       perLocation,
+      // These were missing, so every row of the crew-comparison table was
+      // computed on a different project from the one the generator schedules.
+      // winterMeasures is the worst of them: undefined reads as "no enclosure",
+      // so a project set to work the winter throughout got a table built on
+      // unheated cure factors - measured 35 working days and seven calendar
+      // weeks adrift from its own generated schedule at the same crew count.
+      // A planner picks a crew count off this table.
+      winterMeasures: project.winterMeasures ?? undefined,
+      country: project.country,
+      targetEndDate: project.targetEndDate ?? undefined,
+      siteConditions: {
+        seismic: ["almaty", "alma-ata", "almati"].includes(
+          (project.city ?? "").trim().toLowerCase()
+        ),
+      },
+      nearCriticalThreshold: project.nearCriticalThresholdDays,
+      watchThreshold: project.watchThresholdDays,
     };
 
     const plan = deriveLocations(baseInputs as never);

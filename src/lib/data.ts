@@ -61,9 +61,18 @@ export async function getProjectScheduleData(projectId: string) {
         where: { id: projectId },
         select: { fitSummary: true, targetEndDate: true },
       });
-      return { tasks, deps, fit: project?.fitSummary ?? null };
+      return {
+        tasks,
+        deps,
+        fit: project?.fitSummary ?? null,
+        // The project's CURRENT target, so the page can tell whether the stored
+        // verdict still describes it. The loader selected this and then threw it
+        // away, which is how a green "holds your completion date" survived the
+        // date being pulled three months earlier.
+        targetEndDate: project?.targetEndDate ?? null,
+      };
     },
-    { tasks: [], deps: [], fit: null }
+    { tasks: [], deps: [], fit: null, targetEndDate: null }
   );
 }
 
