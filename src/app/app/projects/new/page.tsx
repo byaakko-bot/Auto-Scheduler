@@ -214,6 +214,14 @@ export default function NewProjectWizard() {
         throw new Error(genResult.error || "Failed to generate schedule");
 
       setStatusMsg("Schedule ready — redirecting…");
+      // Drop the client Router Cache before leaving. `force-dynamic` on the
+      // projects list only governs rendering on the server; Next 14 still
+      // replays a cached RSC payload for 30s on a Link navigation and for as
+      // long as the entry lives on browser back/forward. Creating through a
+      // route handler tells Next nothing, so a planner who created a project
+      // and then went back to the list was served the payload fetched before
+      // it existed - the project was in the database and absent from the page.
+      router.refresh();
       router.push(`/app/projects/${created.id}/schedule`);
     } catch (e) {
       setError((e as Error).message);
