@@ -422,6 +422,10 @@ model Task {
   @@unique([projectId, code])
   @@index([projectId, sortOrder])
   @@index([projectId, criticalityBand])
+  // Declared late: 20261211100000_per_location_scheduling creates this index,
+  // but the model was never updated to say so, leaving every database built
+  // from the migrations one index ahead of the schema. Production has it too.
+  @@index([projectId, locationId])
 }
 
 model Dependency {
