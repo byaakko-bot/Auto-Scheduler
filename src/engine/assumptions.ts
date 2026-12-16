@@ -447,4 +447,26 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     why: "The template had PA1 <- ST2, so every floor's partitions waited for the single roof slab - the building-wide wait that per-location scheduling exists to remove. It survived that change only because ST2 was itself being replicated per floor, so the two errors cancelled and neither showed. Partitions now follow their own floor's frame, as EN1 and MEP1 already did. ASSUMPTION - to be validated: partitions on floor N arguably need the slab ABOVE them, which is cast with floor N+1's frame, so this is one floor optimistic; no source was found for a partitions lag, and EN1 and MEP1 carry SS lags of 10 and 15 days with no source either.",
     status: ASSUMPTION_STATUS,
   },
+
+  {
+    code: "ENCLOSURE_TEMP_C",
+    value: "+15 °C, the cure table's own baseline row",
+    what: "The temperature winter measures are taken to hold concrete at.",
+    why: "COLD_CURE_FACTOR's top row is 'at or above 15 °C, factor 1.0' - the temperature at which concrete gains strength at the rate the published cure periods assume - so heating to it removes the cure stretch rather than discounting it by an invented amount. Holding it inside a hoarded, heated frame is ordinary Kazakh winter practice and the standards prescribe the method rather than forbidding the season. ASSUMPTION - to be validated: that site heating actually achieves and holds it. The engine cannot check, and a site that hoards badly gets the schedule of a site that hoards well.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "WINTER_MEASURES_COST_NOT_MODELLED",
+    value: "no figure at all",
+    what: "What working the winter under heating and hoarding costs in money.",
+    why: "Winter measures are now a lever the fit search can pull to hold a date, and on an Astana job they are often the lever that holds it. The TIME is modelled: the cure stops stretching and the protection work is charged through measuresFactor. The MONEY is not - fuel, heaters, hoarding, the extra gang and the plant hire are absent, so the schedule shows a date held and says nothing about the bill for holding it. No source in this engine's research gives a rate, and inventing one would be exactly the thing the standing rule forbids. A planner reading 'target met with winter measures' must price them separately.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "LABOUR_CROWDING_NOT_MODELLED",
+    value: "crews divide work linearly and without limit",
+    what: "Whether putting more gangs on one workface stops helping.",
+    why: "effectiveOutputPerDay multiplies published crew output by the crew count with no congestion, workface-density or access penalty of any kind, and nothing caps the count: measured, 32 crews plaster 5,650 m2 inside a single 1,929 m2 floor plate in 3 days using 128 plasterers at full output, with no warning. The fit search therefore keeps its crew ceiling deliberately low - the recovery planner's own maxCrewsPerActivity of 6 is the nearest precedent in the repo - because a high crew count here is arithmetic rather than a plan. CRANEAGE_NOT_MODELLED records the narrower version of the same gap for precast and modules.",
+    status: ASSUMPTION_STATUS,
+  },
 ];

@@ -182,6 +182,22 @@ export interface ProjectInputs {
    */
   shiftPattern?: "BASELINE" | "TWO_SHIFT" | "THREE_SHIFT";
   /**
+   * The job is worked through the cold with heating and hoarding rather than
+   * at the mercy of the air temperature.
+   *
+   * Concrete is then taken to cure at ENCLOSURE_TEMP_C instead of the month's
+   * mean, which removes the cure stretch; the protection work itself is still
+   * charged, because enclosing, heating and monitoring is real labour. This is
+   * ordinary winter practice wherever winter is real - the standards prescribe
+   * the method rather than forbidding the season - and it is the difference
+   * between a programme that works through February and one that waits for
+   * spring.
+   *
+   * The money it costs - fuel, plant, enclosure, the extra gang - is NOT
+   * modelled. See WINTER_MEASURES_COST_NOT_MODELLED.
+   */
+  winterMeasures?: boolean;
+  /**
    * Storeys in the whole building, for the norm's low-rise test.
    *
    * Distinct from `numberOfFloors` because per-location scheduling splits a

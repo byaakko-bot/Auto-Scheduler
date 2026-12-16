@@ -5,6 +5,7 @@ import {
   type WorkingCalendar,
 } from "./calendarEngine";
 import { PHASE_ORDER, phaseColor } from "./constants";
+import { ENCLOSURE_TEMP_C } from "./normative";
 import { buildScheduleNodes } from "./dependencyBuilder";
 import { calculateTaskDurations } from "./durationCalculator";
 import { solve } from "./cpmSolver";
@@ -188,6 +189,12 @@ export class ScheduleEngine {
     const out = new Map<string, WeatherAllowance>();
     if (!climate) return out;
 
+    // Working through the cold under heating and hoarding: the concrete cures
+    // at the enclosure's temperature rather than the month's mean.
+    const enclosureC = this.inputs.winterMeasures
+      ? ENCLOSURE_TEMP_C
+      : undefined;
+
     // A frame that is bolted or craned together is not waiting for anything
     // to cure, so it is not stopped by the cold the way a poured one is.
     const isDryStructure = DRY_STRUCTURE_TEMPLATES.has(templateName);
@@ -236,7 +243,7 @@ export class ScheduleEngine {
         means.push(climate.monthlyMeanC[day.getUTCMonth()]);
       }
       const penalty = Math.ceil(
-        coldPenaltyDays(means, response, task.durationDays)
+        coldPenaltyDays(means, response, task.durationDays, enclosureC)
       );
 
       // Charged from where this activity ACTUALLY sits in this pass, with no

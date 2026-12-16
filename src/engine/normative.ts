@@ -248,19 +248,60 @@ export const COLD_CURE_FACTOR: { atOrAboveC: number; factor: number }[] = [
  * Deliberately ONE mechanism, not two. Applying the cure stretch inside the
  * floor cycle as well as here would charge the same winter twice.
  */
-export function coldMonthFactor(meanC: number, regime: ColdRegime): number {
+/**
+ * Temperature a heated enclosure is taken to hold the concrete at.
+ *
+ * It is the cure table's own baseline row - at or above +15 °C concrete gains
+ * strength at the rate the published cure periods assume - so heating to it
+ * removes the cure stretch rather than discounting it by an invented amount.
+ * Holding +15 °C inside a hoarded, heated frame is ordinary winter practice in
+ * Kazakhstan; the standards prescribe the method rather than forbidding the
+ * season.
+ *
+ * ASSUMPTION - to be validated: that site heating actually achieves and holds
+ * it. This engine has no way to check, and the FUEL, PLANT AND ENCLOSURE COST
+ * of doing so is not modelled at all - see WINTER_MEASURES_COST_NOT_MODELLED.
+ */
+export const ENCLOSURE_TEMP_C = 15;
+
+/**
+ * How much longer one month's work takes, all in.
+ *
+ * `enclosureC` is the temperature winter measures hold the concrete at. Pass
+ * it when the project is working through the cold with heating and hoarding,
+ * and the cure is read at that temperature instead of the month's air
+ * temperature. The protection work itself is still charged: enclosing,
+ * heating, monitoring and striking later is real labour, which is what
+ * measuresFactor is for.
+ */
+export function coldMonthFactor(
+  meanC: number,
+  regime: ColdRegime,
+  enclosureC?: number
+): number {
   // A cure lengthens from about +15 °C downwards; winter MEASURES begin at
   // +5 °C. Those are two different temperatures and gating the cure on the
   // measures threshold collapsed the graded table into a step function -
   // 1.0 above +5 °C and 2.4 below it, with the 15-10 °C and 10-5 °C rows
   // unreachable. The cure table is therefore read at every temperature and
   // returns 1.0 of its own accord above +15 °C.
+  const underMeasures = meanC < regime.measuresBelowC;
+  const protection = underMeasures ? regime.measuresFactor : 1;
+
   if (regime.cureShare !== undefined) {
     const share = regime.cureShare;
-    return 1 - share + share * coldCureFactor(meanC);
+    // Heated: the concrete cures at the enclosure's temperature, not the air's.
+    const cureC =
+      enclosureC !== undefined ? Math.max(meanC, enclosureC) : meanC;
+    // The cure share pays the cure, the rest of the work pays the protection.
+    // measuresFactor used to be unreachable for these trades - the cureShare
+    // branch returned before it - so a frame under winter measures was charged
+    // for its slower cure and nothing for the hoarding and heating around it,
+    // even though the regime's own comment says the factor is there to cover
+    // exactly that.
+    return share * coldCureFactor(cureC) + (1 - share) * protection;
   }
-  if (meanC >= regime.measuresBelowC) return 1;
-  return regime.measuresFactor;
+  return protection;
 }
 
 /**

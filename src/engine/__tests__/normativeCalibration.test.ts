@@ -5,7 +5,7 @@ import { DEFAULT_PRODUCTIVITY } from "../constants";
 import { BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL } from "../assumptions";
 import { applyNormCoefficient, normCoefficient } from "../durationCalculator";
 import { generateSchedule as generate } from "../index";
-import { LOW_RISE_COEFFICIENT } from "../normative";
+import { ENCLOSURE_TEMP_C, LOW_RISE_COEFFICIENT } from "../normative";
 import type { ProjectInputs, ScheduleNode } from "../types";
 import { analyseScheduleHealth } from "../scheduleHealth";
 import { ENGINE_ASSUMPTIONS } from "../assumptions";
@@ -189,7 +189,28 @@ describe("the winter penalty is a cure, not a surcharge", () => {
     // triples, so the month runs at about twice its summer length - not the
     // 1.25 a flat surcharge would have charged, and not a standstill either.
     expect(coldMonthFactor(0, frame)).toBeGreaterThan(1.9);
-    expect(coldMonthFactor(-14.5, frame)).toBeCloseTo(0.3 + 0.7 * 3, 5);
+    // Cure share pays the cure; the rest of the work pays the protection
+    // factor. This asserted 0.3 + 0.7 x 3 - the non-cure 30% paying nothing -
+    // which was the dead-code bug: measuresFactor was unreachable for any
+    // trade with a cureShare, so a frame was charged for its slower cure and
+    // nothing for the hoarding, heating and monitoring around it.
+    expect(coldMonthFactor(-14.5, frame)).toBeCloseTo(
+      0.7 * 3 + 0.3 * frame.measuresFactor,
+      5
+    );
+  });
+
+  it("lets a heated enclosure buy the cure back, but not the protection", () => {
+    const frame = PHASE_COLD_RESPONSE.STRUCTURE;
+    const unheated = coldMonthFactor(-14.5, frame);
+    const heated = coldMonthFactor(-14.5, frame, ENCLOSURE_TEMP_C);
+    // The cure is bought back in full: concrete held at the table's own
+    // baseline row gains strength at the rate the cure periods assume.
+    expect(heated).toBeLessThan(unheated);
+    expect(heated).toBeCloseTo(0.7 * 1 + 0.3 * frame.measuresFactor, 5);
+    // But the protection work is still charged - heating a frame through an
+    // Astana winter is not free, it is just not a cure.
+    expect(heated).toBeGreaterThan(1);
   });
 
   it("charges masonry a flat protection surcharge instead", () => {

@@ -199,7 +199,8 @@ export function isWeatherBlocked(
 export function coldPenaltyDays(
   monthMeansAcrossSpan: number[],
   response: ColdRegime,
-  contentDays?: number
+  contentDays?: number,
+  enclosureC?: number
 ): number {
   // `contentDays` is the activity's WORK CONTENT - the days of actual work,
   // before any winter allowance. The months are sampled across the ELAPSED
@@ -229,7 +230,7 @@ export function coldPenaltyDays(
       // coldMonthFactor returns 1 where the month costs nothing, so it is
       // asked unconditionally rather than gated on the measures threshold - a
       // cure lengthens from +15 °C down, well before measures begin.
-      factorSum += coldMonthFactor(mean, response);
+      factorSum += coldMonthFactor(mean, response, enclosureC);
       workableDays += 1;
     }
   }

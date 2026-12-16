@@ -68,9 +68,16 @@ describe("fitting a schedule to a target date", () => {
     });
     expect(r.achieved).toBe(false);
     expect(r.residualGapDays).toBeGreaterThan(0);
-    expect(r.explanation).toContain("not achievable");
     // It still returns a real schedule, not a fabricated one.
     expect(r.schedule.tasks.length).toBeGreaterThan(0);
+    // The overrun is quantified in both currencies a planner reads, and
+    // attributed, rather than reported as a refusal. This asserted the phrase
+    // "not achievable"; nothing in construction is unachievable, it is only
+    // ever later and dearer, so the wording went and the substance stayed.
+    expect(r.overrunWorkingDays).toBeGreaterThan(0);
+    expect(r.overrunCalendarDays).toBeGreaterThan(0);
+    expect(r.criticalPathComposition.length).toBeGreaterThan(0);
+    expect(r.explanation).toContain("cannot be held");
   });
 
   it("keeps searching for the shortest programme when the target is missed", () => {
