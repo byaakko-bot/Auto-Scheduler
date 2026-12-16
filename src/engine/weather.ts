@@ -223,8 +223,22 @@ export function coldPenaltyDays(
   let factorSum = 0;
   let workableDays = 0;
 
+  // A hard stop is a statement about an UNPROTECTED site. Under winter
+  // measures the trade works through the month inside the enclosure and pays
+  // the protection factor instead, because heating and hoarding is precisely
+  // what the standards prescribe for the season rather than forbidding it.
+  // Without this, winterMeasures was a complete no-op for every trade with a
+  // stop - earthworks, facade, external works - which are exactly the trades a
+  // planner buys heaters and hoarding for: measured, 13 activities still
+  // waiting for spring on a project set to work the winter throughout.
+  const measuresLiftStops = enclosureC !== undefined;
+
   for (const mean of monthMeansAcrossSpan) {
-    if (response.stopBelowC !== null && mean < response.stopBelowC) {
+    if (
+      !measuresLiftStops &&
+      response.stopBelowC !== null &&
+      mean < response.stopBelowC
+    ) {
       stoppedDays += 1; // the whole day is gone
     } else {
       // coldMonthFactor returns 1 where the month costs nothing, so it is

@@ -452,7 +452,7 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     code: "ENCLOSURE_TEMP_C",
     value: "+15 °C, the cure table's own baseline row",
     what: "The temperature winter measures are taken to hold concrete at.",
-    why: "COLD_CURE_FACTOR's top row is 'at or above 15 °C, factor 1.0' - the temperature at which concrete gains strength at the rate the published cure periods assume - so heating to it removes the cure stretch rather than discounting it by an invented amount. Holding it inside a hoarded, heated frame is ordinary Kazakh winter practice and the standards prescribe the method rather than forbidding the season. ASSUMPTION - to be validated: that site heating actually achieves and holds it. The engine cannot check, and a site that hoards badly gets the schedule of a site that hoards well.",
+    why: "COLD_CURE_FACTOR's top row is 'at or above 15 °C, factor 1.0' - the temperature at which concrete gains strength at the rate the published cure periods assume - so heating to it removes the cure stretch rather than discounting it by an invented amount. Holding it inside a hoarded, heated frame is ordinary Kazakh winter practice and the standards prescribe the method rather than forbidding the season. Winter measures also LIFT the hard stops: a trade whose regime says it stops below a temperature is worked through that month inside the enclosure and charged the protection factor instead of losing the day, because the standards prescribe a method for the season rather than forbidding it. ASSUMPTION - to be validated: that site heating actually achieves and holds +15 °C, and that every stopped trade can in fact be enclosed. The engine cannot check either, so a site that hoards badly gets the schedule of a site that hoards well, and a trade that cannot practically be enclosed gets the schedule of one that can.",
     status: ASSUMPTION_STATUS,
   },
   {
@@ -467,6 +467,14 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     value: "crews divide work linearly and without limit",
     what: "Whether putting more gangs on one workface stops helping.",
     why: "effectiveOutputPerDay multiplies published crew output by the crew count with no congestion, workface-density or access penalty of any kind, and nothing caps the count: measured, 32 crews plaster 5,650 m2 inside a single 1,929 m2 floor plate in 3 days using 128 plasterers at full output, with no warning. The fit search therefore keeps its crew ceiling deliberately low - the recovery planner's own maxCrewsPerActivity of 6 is the nearest precedent in the repo - because a high crew count here is arithmetic rather than a plan. CRANEAGE_NOT_MODELLED records the narrower version of the same gap for precast and modules.",
+    status: ASSUMPTION_STATUS,
+  },
+
+  {
+    code: "FIT_SEARCH_SOLVE_BUDGET",
+    value: "32 CPM solves per fit search",
+    what: "How much work the search for a date-holding configuration may do.",
+    why: "Each attempt is a full schedule generation including the weather convergence loop. On a small five-storey block that is about 37 ms, but it scales with the network and the worst case - an unreachable target, which is the case this feature exists to report on - sweeps every stage to the crew ceiling. Measured at 32.6 s on a large project, past the hosting platform's function limit, which returns a 504 and no schedule at all. This is a TIME budget, not a modelling claim: it does not assert that 32 configurations are enough to find the best programme, only that they are as many as a request may spend. When the crew range is wider than the budget the step widens so the range is still swept, and the ceiling is always tried.",
     status: ASSUMPTION_STATUS,
   },
 ];

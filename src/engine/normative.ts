@@ -285,7 +285,16 @@ export function coldMonthFactor(
   // 1.0 above +5 °C and 2.4 below it, with the 15-10 °C and 10-5 °C rows
   // unreachable. The cure table is therefore read at every temperature and
   // returns 1.0 of its own accord above +15 °C.
-  const underMeasures = meanC < regime.measuresBelowC;
+  //
+  // Protection is charged on two counts: the month is cold enough to require
+  // measures, OR an enclosure is being heated above the ambient air. The second
+  // test matters between the measures threshold (+5 °C) and the cure baseline
+  // (+15 °C): there the month needs no measures of its own, but an enclosure
+  // held at +15 °C is still being hoarded, heated and monitored. Without it,
+  // turning winter measures on removed the whole cure stretch across that band
+  // and charged nothing whatever for removing it.
+  const enclosureInUse = enclosureC !== undefined && enclosureC > meanC;
+  const underMeasures = meanC < regime.measuresBelowC || enclosureInUse;
   const protection = underMeasures ? regime.measuresFactor : 1;
 
   if (regime.cureShare !== undefined) {

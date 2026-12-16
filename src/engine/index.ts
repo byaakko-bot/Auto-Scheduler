@@ -261,12 +261,20 @@ export class ScheduleEngine {
       // it had waited for nothing. It also inflated the deferred-task count
       // in the weather summary - ten tasks reported where four trades carry a
       // stop temperature at all.
-      const canDefer = response.stopBelowC !== null;
+      // Deferral is the unprotected answer to a hard stop. A project taking
+      // winter measures works through the month instead - see coldPenaltyDays,
+      // which charges the protection factor for those days rather than writing
+      // the whole day off - so nothing is pushed into spring.
+      const canDefer =
+        response.stopBelowC !== null && enclosureC === undefined;
       const deferTo = canDefer ? startOffset : 0;
 
       if (days > 0 || deferTo > 0) {
         const stopped =
-          response.stopBelowC !== null
+          response.stopBelowC !== null && enclosureC !== undefined
+            ? `would stop below ${response.stopBelowC} °C in ${climate.name}, ` +
+              `and is worked through it under winter measures`
+            : response.stopBelowC !== null
             ? `stops below ${response.stopBelowC} °C in ${climate.name} ` +
               `(${describeBlockedMonths(response.stopBelowC, climate)})`
             : `never stops for cold in ${climate.name}`;
@@ -280,17 +288,28 @@ export class ScheduleEngine {
           // the frame's measures factor is 1.25 while its cure stretch runs
           // to 2.4, so the basis told a planner "about 25% more time" beside
           // a number built from 140%.
+          //
+          // enclosureC MUST be passed. The comment above was true of the day
+          // count and false of this sentence: the charge used the enclosure and
+          // the explanation did not, so a schedule generated WITH winter
+          // measures quoted the unheated figure - measured, "about 147% more
+          // time" printed on a line the engine had priced at 7.5%, which is
+          // the same misreading this text was written to fix.
           const factors = monthsUnderMeasures.map((m) =>
-            coldMonthFactor(climate.monthlyMeanC[m], response)
+            coldMonthFactor(climate.monthlyMeanC[m], response, enclosureC)
           );
           const low = Math.round((Math.min(...factors) - 1) * 100);
           const high = Math.round((Math.max(...factors) - 1) * 100);
           const cost = low === high ? `${low}%` : `${low}-${high}%`;
+          const heated = enclosureC !== undefined;
           const mechanism =
             response.cureShare === undefined
               ? `works under winter measures below ${response.measuresBelowC} °C`
-              : `cures more slowly as it gets colder, under winter measures ` +
-                `below ${response.measuresBelowC} °C,`;
+              : heated
+                ? `is cured inside a heated enclosure at ${enclosureC} °C and ` +
+                  `protected below ${response.measuresBelowC} °C,`
+                : `cures more slowly as it gets colder, under winter measures ` +
+                  `below ${response.measuresBelowC} °C,`;
           why +=
             `, and ${mechanism} in ${describeMonths(monthsUnderMeasures)}, ` +
             `which costs about ${cost} more time`;
