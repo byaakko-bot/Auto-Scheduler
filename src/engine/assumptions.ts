@@ -442,15 +442,9 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
 
   {
     code: "PARTITIONS_FOLLOW_THEIR_OWN_FLOOR",
-    text:
-      "Internal partitions on a floor follow that floor's own frame (PA1 <- " +
-      "ST1), not the roof slab. The template had PA1 <- ST2, which was the " +
-      "building-wide wait that made finishing serialise behind top-out; it " +
-      "survived the per-location change only because ST2 was itself being " +
-      "replicated per floor, so the two errors cancelled. ASSUMPTION - to be " +
-      "validated: partitions on floor N arguably need the slab ABOVE them, " +
-      "which is cast with floor N+1's frame, so this is one floor optimistic. " +
-      "EN1 and MEP1 already hang off ST1 with SS lags of 10 and 15 days, and " +
-      "no source was found for a partitions lag.",
+    value: "PA1 follows ST1 of its own floor, not the roof slab",
+    what: "What internal partitions wait for when a stack is scheduled floor by floor.",
+    why: "The template had PA1 <- ST2, so every floor's partitions waited for the single roof slab - the building-wide wait that per-location scheduling exists to remove. It survived that change only because ST2 was itself being replicated per floor, so the two errors cancelled and neither showed. Partitions now follow their own floor's frame, as EN1 and MEP1 already did. ASSUMPTION - to be validated: partitions on floor N arguably need the slab ABOVE them, which is cast with floor N+1's frame, so this is one floor optimistic; no source was found for a partitions lag, and EN1 and MEP1 carry SS lags of 10 and 15 days with no source either.",
+    status: ASSUMPTION_STATUS,
   },
 ];
