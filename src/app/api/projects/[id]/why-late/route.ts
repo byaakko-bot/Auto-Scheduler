@@ -1,7 +1,8 @@
 import { db } from "@/lib/prisma";
 import { fail, handleError, ok } from "@/lib/api";
 import { loadNetwork } from "@/lib/schedule";
-import { offsetOfDate, workingDayDate } from "@/engine/calendarEngine";
+import { offsetOfDate,
+  deadlineOffset, workingDayDate } from "@/engine/calendarEngine";
 import { solve } from "@/engine/cpmSolver";
 import { analyseRootCause, type BaselineRecord } from "@/engine/rootCause";
 import {
@@ -38,8 +39,11 @@ export async function GET(
       orderBy: { approvedAt: "desc" },
     });
 
-    const deadline =
-      offsetOfDate(project.startDate, project.targetEndDate, calendar) + 1;
+    const deadline = deadlineOffset(
+      project.startDate,
+      project.targetEndDate,
+      calendar
+    );
 
     const current = solve(nodes, {
       deadline,
@@ -131,7 +135,12 @@ export async function GET(
         ),
         contractFinishDate: project.targetEndDate,
         // Distinct from baseline variance: this is against the contract date.
-        daysOverContract: Math.max(0, current.projectDuration - deadline),
+        // Against the contract date, where there is one. With no target set
+        // the project cannot be over it.
+        daysOverContract:
+          deadline === undefined
+            ? 0
+            : Math.max(0, current.projectDuration - deadline),
       },
       attribution: {
         forecastDelayDays: analysis.forecastDelayDays,

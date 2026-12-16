@@ -3,6 +3,10 @@ import { serializeGantt } from "@/engine/ganttSerializer";
 import { phaseColor, PHASE_COLORS } from "@/engine/constants";
 import { GanttChart } from "@/components/gantt/GanttChart";
 import { GenerateScheduleButton } from "@/components/app/GenerateScheduleButton";
+import {
+  ScheduleFitSummary,
+  type FitSummary,
+} from "@/components/app/ScheduleFitSummary";
 import ExportButtons from "@/components/app/ExportButtons";
 import { titleCase } from "@/lib/utils";
 import type { DependencyType } from "@/engine/types";
@@ -14,7 +18,9 @@ export default async function SchedulePage({
 }: {
   params: { id: string };
 }) {
-  const { tasks, deps } = await getProjectScheduleData(params.id);
+  const { tasks, deps, fit, targetEndDate } = await getProjectScheduleData(
+    params.id
+  );
 
   if (tasks.length === 0) {
     return (
@@ -82,6 +88,14 @@ export default async function SchedulePage({
           <GenerateScheduleButton projectId={params.id} />
         </div>
       </div>
+      {fit ? (
+        <div className="px-8 pt-4">
+          <ScheduleFitSummary
+            fit={fit as unknown as FitSummary}
+            currentTargetEndDate={targetEndDate}
+          />
+        </div>
+      ) : null}
       <GanttChart projectId={params.id} payload={payload} />
     </div>
   );

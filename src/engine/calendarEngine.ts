@@ -155,3 +155,21 @@ export function offsetOfDate(
   if (target <= from) return 0;
   return daysBetweenWorking(from, target, cal);
 }
+
+/**
+ * The deadline offset a solver should measure float against, or undefined.
+ *
+ * A project with no target completion date has no deadline, and every solver
+ * here already treats `deadline: undefined` as "no deadline" rather than as
+ * zero. Five routes computed `offsetOfDate(start, target, calendar) + 1`
+ * directly, which only type-checked while the column was NOT NULL - and that
+ * NOT NULL was itself the bug that made clearing the date return a 500.
+ */
+export function deadlineOffset(
+  startDate: Date,
+  targetEndDate: Date | null | undefined,
+  calendar: Parameters<typeof offsetOfDate>[2]
+): number | undefined {
+  if (!targetEndDate) return undefined;
+  return offsetOfDate(startDate, targetEndDate, calendar) + 1;
+}

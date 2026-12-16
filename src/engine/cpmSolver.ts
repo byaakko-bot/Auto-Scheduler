@@ -272,15 +272,27 @@ export function solve(
     } else {
       lf = Infinity;
       for (const succ of succs) {
-        const dep = succ.predecessors.find((p) => p.taskId === node.taskId);
-        if (!dep) continue;
-        const candidate = latestFinishFrom(
-          succ,
-          dep.type,
-          dep.lag,
-          node.durationDays
-        );
-        if (candidate < lf) lf = candidate;
+        // EVERY link between this pair, not just the first one written.
+        //
+        // A line-of-balance pair joins two activities twice - start-to-start
+        // and finish-to-finish - and `find` returned whichever of the two
+        // happened to be written first. Dates were unaffected, because the
+        // forward pass already loops, but float and criticality were decided
+        // by source-file ordering: the same SS+FF pair gave total float 15
+        // and "not critical" with SS written first, and 0 and "critical"
+        // with FF written first. A planner reading the Gantt would have been
+        // told an activity that governs the finish date has a fortnight of
+        // slack in it.
+        for (const dep of succ.predecessors) {
+          if (dep.taskId !== node.taskId) continue;
+          const candidate = latestFinishFrom(
+            succ,
+            dep.type,
+            dep.lag,
+            node.durationDays
+          );
+          if (candidate < lf) lf = candidate;
+        }
       }
       if (lf === Infinity) lf = projectFinish;
     }
@@ -325,15 +337,17 @@ export function solve(
     }
     let free = Infinity;
     for (const succ of succs) {
-      const dep = succ.predecessors.find((p) => p.taskId === node.taskId);
-      if (!dep) continue;
-      const required = earliestStartFrom(
-        node,
-        dep.type,
-        dep.lag,
-        succ.durationDays
-      );
-      free = Math.min(free, succ.es - required);
+      // As in the backward pass: every link, not the first match.
+      for (const dep of succ.predecessors) {
+        if (dep.taskId !== node.taskId) continue;
+        const required = earliestStartFrom(
+          node,
+          dep.type,
+          dep.lag,
+          succ.durationDays
+        );
+        free = Math.min(free, succ.es - required);
+      }
     }
     node.freeFloat = free === Infinity ? 0 : Math.max(0, free);
   }

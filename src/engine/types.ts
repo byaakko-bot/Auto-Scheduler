@@ -80,6 +80,19 @@ export interface TaskTemplate {
   code: string;
   name: string;
   phase: string;
+  /**
+   * One per building, never one per storey, when the stack is scheduled floor
+   * by floor. STACK_WIDE_PHASES covers whole phases; this covers the
+   * activities inside a per-floor phase that a building only has once - the
+   * roof slab sits in STRUCTURE, and a building tops out and becomes
+   * watertight once however many storeys it has.
+   *
+   * Declared per template on purpose: the same code means different things in
+   * different networks. ST2 is the single roof slab in the concrete networks
+   * and per-floor "Secondary Steel & Bracing" in the steel one, so inferring
+   * this from the code would be wrong in one of them.
+   */
+  stackWide?: boolean;
   durationFormula: DurationFormula;
   defaultDays?: number;
   minDays?: number;
@@ -141,6 +154,60 @@ export interface ProjectInputs {
   workingHoursPerDay?: number;
   holidays?: Date[];
   permitWeeks?: number;
+  /**
+   * Country, for the statutory consent profile and the holiday calendar.
+   *
+   * Consent is not a global constant. The engine used to apply 63 calendar
+   * days to Astana, Tbilisi and Berlin alike; Germany's observed
+   * receipt-to-permit in a large city is 233 days.
+   */
+  country?: string;
+  /**
+   * Site and terrain conditions, per СП РК 1.03-101-2013* cl. 4.8-4.11. Only
+   * one of these may raise the duration - see `siteCoefficient`.
+   */
+  siteConditions?: {
+    /** Constrained or dense urban site, or a heritage setting. */
+    constrained?: boolean;
+    /** At or above 1,500 m. */
+    mountain?: boolean;
+    desert?: boolean;
+    /** Seismicity 7 or above. True for Almaty. */
+    seismic?: boolean;
+  };
+  /**
+   * Shift working. The norm's tabulated durations already assume main
+   * machines on two shifts, so this is not a 1x/2x/3x lever: moving
+   * everything to two shifts earns 10% and to three shifts 20%.
+   */
+  shiftPattern?: "BASELINE" | "TWO_SHIFT" | "THREE_SHIFT";
+  /**
+   * The job is worked through the cold with heating and hoarding rather than
+   * at the mercy of the air temperature.
+   *
+   * Concrete is then taken to cure at ENCLOSURE_TEMP_C instead of the month's
+   * mean, which removes the cure stretch; the protection work itself is still
+   * charged, because enclosing, heating and monitoring is real labour. This is
+   * ordinary winter practice wherever winter is real - the standards prescribe
+   * the method rather than forbidding the season - and it is the difference
+   * between a programme that works through February and one that waits for
+   * spring.
+   *
+   * The money it costs - fuel, plant, enclosure, the extra gang - is NOT
+   * modelled. See WINTER_MEASURES_COST_NOT_MODELLED.
+   */
+  winterMeasures?: boolean;
+  /**
+   * Storeys in the whole building, for the norm's low-rise test.
+   *
+   * Distinct from `numberOfFloors` because per-location scheduling splits a
+   * stack into one set of activities per floor and sets `numberOfFloors` to 1
+   * on each. Reading the storey test off that made every activity of a
+   * nine-storey tower look like a bungalow and earned it the x0.7 low-rise
+   * coefficient - a 30% discount on the whole programme, applied silently and
+   * only when a planner turned per-location scheduling on.
+   */
+  normStoreys?: number;
   nearCriticalThreshold?: number;
   watchThreshold?: number;
   /**
@@ -293,7 +360,10 @@ export interface GeneratedSchedule {
     /** Activities held back until a month their trade can work in. */
     deferredTasks: number;
     /** Working days inside activity spans that cannot be worked. */
+    /** Gang-days lost across every activity. Not all different days. */
     lostWorkingDays: number;
+    /** Of those, the ones that moved the handover date. */
+    lostOnCriticalPath: number;
     /** The activity that loses the most, for the headline. */
     worstTaskCode?: string;
   };

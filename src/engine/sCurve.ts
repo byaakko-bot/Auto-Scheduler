@@ -10,6 +10,7 @@
 //   forecast — the re-solved schedule, defined from the data date onwards
 
 import { workingDayDate, type WorkingCalendar } from "./calendarEngine";
+import { ZADEL_CURVE_RESIDENTIAL, ZADEL_CURVE_SCHOOL } from "./normative";
 import type { ScheduleNode } from "./types";
 
 export interface CurvePoint {
@@ -18,9 +19,25 @@ export interface CurvePoint {
   plannedPct: number;
   actualPct: number | null;
   forecastPct: number | null;
+  /**
+   * The published задел curve at this point, where one applies.
+   *
+   * An overlay, not a replacement. The engine's planned curve is weighted by
+   * activity duration, which is defensible but is nobody's published figure;
+   * this is a normative progress curve for exactly the kind of building the
+   * engine schedules (СП РК 1.03-102-2014* Табл. Б.5.1.1, K series). Showing
+   * them together lets a planner see whether the engine front-loads or
+   * back-loads against the norm - which is a real question about the
+   * programme, and one no amount of internal consistency can answer.
+   *
+   * Null where no curve is published for the building type.
+   */
+  normativePct: number | null;
 }
 
 export interface SCurveInput {
+  /** Building type, to pick a published progress curve. Omit for none. */
+  buildingType?: string;
   /** Baseline-solved network. */
   planned: ScheduleNode[];
   /** Re-solved network including progress. Omit for a plan-only curve. */
@@ -75,6 +92,52 @@ function reportedCumulative(
   return total > 0 ? (earned / total) * 100 : 0;
 }
 
+/**
+ * The published curve at a fraction through the programme.
+ *
+ * The norm gives cumulative percent of estimate cost per month over its own
+ * normative duration. The engine's programme is a different length, so this
+ * reads the curve at the same FRACTION of the way through rather than the
+ * same month - comparing month 6 of a 20-month programme with month 6 of a
+ * 13-month one would say nothing. Linear interpolation between published
+ * points; the norm publishes no shape between them.
+ */
+export function normativeCurveAt(
+  fraction: number,
+  buildingType: string | undefined
+): number | null {
+  const curve: (number | null)[] | null =
+    buildingType === "EDUCATION"
+      ? ZADEL_CURVE_SCHOOL
+      : buildingType === "RESIDENTIAL_APARTMENT" ||
+          buildingType === "RESIDENTIAL_HOUSE"
+        ? ZADEL_CURVE_RESIDENTIAL
+        : null;
+  if (!curve) return null;
+
+  // Each published figure is the cumulative percentage at the END of its
+  // month, so month 1 sits at fraction 1/n, not 0. Reading index 0 at
+  // fraction 0 started the overlay at 11% on day one - the curve was a whole
+  // period early for its entire length.
+  const n = curve.length;
+  const clamped = Math.min(Math.max(fraction, 0), 1);
+  const position = clamped * n - 1;
+  if (position <= 0) {
+    // Before the first published point, interpolate up from zero.
+    const first = curve[0];
+    return first === null ? null : first * Math.max(clamped * n, 0);
+  }
+  const low = Math.floor(position);
+  const high = Math.min(low + 1, n - 1);
+  const lowValue = curve[low];
+  const highValue = curve[high];
+  // A null marks a month that was never read from the table. The curve stops
+  // there rather than inventing a value across the gap.
+  if (lowValue === null) return null;
+  if (highValue === null) return lowValue;
+  return lowValue + (highValue - lowValue) * (position - low);
+}
+
 export function buildSCurve(input: SCurveInput): CurvePoint[] {
   const intervals = Math.max(input.intervals ?? 24, 2);
   const plannedEnd = input.planned.reduce((m, n) => Math.max(m, n.ef), 0);
@@ -116,6 +179,10 @@ export function buildSCurve(input: SCurveInput): CurvePoint[] {
       plannedPct,
       actualPct,
       forecastPct,
+      normativePct: normativeCurveAt(
+        horizon > 0 ? offset / horizon : 0,
+        input.buildingType
+      ),
     });
   }
 

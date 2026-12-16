@@ -2,7 +2,8 @@ import { db } from "@/lib/prisma";
 import { fail, handleError, ok } from "@/lib/api";
 import { loadNetwork, persistablePatch } from "@/lib/schedule";
 import { applyDelay } from "@/engine/forecast";
-import { offsetOfDate } from "@/engine/calendarEngine";
+import { offsetOfDate,
+  deadlineOffset } from "@/engine/calendarEngine";
 
 export const dynamic = "force-dynamic";
 
@@ -49,8 +50,11 @@ export async function POST(
       return ok({ message: "No change requested.", impact: null });
     }
 
-    const deadline =
-      offsetOfDate(project.startDate, project.targetEndDate, calendar) + 1;
+    const deadline = deadlineOffset(
+      project.startDate,
+      project.targetEndDate,
+      calendar
+    );
 
     const { before, after, impact } = applyDelay(
       {

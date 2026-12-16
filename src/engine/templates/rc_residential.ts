@@ -40,8 +40,8 @@ export const RC_RESIDENTIAL: TaskTemplate[] = [
 
   // ── STRUCTURE ─────────────────────────────────────────────
   { code: "ST1", name: "Superstructure (all floors)", phase: "STRUCTURE", durationFormula: "TOTAL_STRUCTURE", quantityUnit: "floors", predecessors: [{ code: "F2", type: "FS", lag: 0 }, { code: "PR1", type: "FS", lag: 0 }] },
-  { code: "ST2", name: "Roof Slab", phase: "STRUCTURE", durationFormula: "ROOF_SLAB", predecessors: [{ code: "ST1", type: "FS", lag: 0 }] },
-  { code: "M_TOPOUT", name: "Structure Topped Out", phase: "STRUCTURE", durationFormula: "FIXED", defaultDays: 0, isMilestone: true, predecessors: [{ code: "ST2", type: "FS", lag: 0 }] },
+  { code: "ST2", name: "Roof Slab", phase: "STRUCTURE", stackWide: true, durationFormula: "ROOF_SLAB", predecessors: [{ code: "ST1", type: "FS", lag: 0 }] },
+  { code: "M_TOPOUT", name: "Structure Topped Out", phase: "STRUCTURE", stackWide: true, durationFormula: "FIXED", defaultDays: 0, isMilestone: true, predecessors: [{ code: "ST2", type: "FS", lag: 0 }] },
 
   // ── ENVELOPE ──────────────────────────────────────────────
   { code: "EN1", name: "External Blockwork", phase: "ENVELOPE", durationFormula: "EXTERNAL_WALLS", quantityUnit: "m2", predecessors: [{ code: "ST1", type: "SS", lag: 10 }] },
@@ -54,13 +54,13 @@ export const RC_RESIDENTIAL: TaskTemplate[] = [
 
   // ── WINDOWS & DOORS ───────────────────────────────────────
   { code: "W1", name: "Install Windows & External Doors", phase: "WINDOWS_DOORS", durationFormula: "WINDOWS_DOORS", predecessors: [{ code: "FA1", type: "FS", lag: 0 }, { code: "PR3", type: "FS", lag: 0 }] },
-  { code: "M_WATERTIGHT", name: "Building Watertight", phase: "WINDOWS_DOORS", durationFormula: "FIXED", defaultDays: 0, isMilestone: true, predecessors: [{ code: "W1", type: "FS", lag: 0 }, { code: "R1", type: "FS", lag: 0 }] },
+  { code: "M_WATERTIGHT", name: "Building Watertight", phase: "WINDOWS_DOORS", stackWide: true, durationFormula: "FIXED", defaultDays: 0, isMilestone: true, predecessors: [{ code: "W1", type: "FS", lag: 0 }, { code: "R1", type: "FS", lag: 0 }] },
 
   // ── MEP ROUGH-IN ──────────────────────────────────────────
   { code: "MEP1", name: "MEP Rough-in", phase: "MEP_ROUGH", durationFormula: "MEP_ROUGH_IN", predecessors: [{ code: "ST1", type: "SS", lag: 15 }, { code: "PR2", type: "FS", lag: 0 }] },
 
   // ── PARTITIONS ────────────────────────────────────────────
-  { code: "PA1", name: "Internal Partitions", phase: "PARTITIONS", durationFormula: "INTERNAL_PARTITIONS", quantityUnit: "m2", predecessors: [{ code: "ST2", type: "FS", lag: 0 }] },
+  { code: "PA1", name: "Internal Partitions", phase: "PARTITIONS", durationFormula: "INTERNAL_PARTITIONS", quantityUnit: "m2", predecessors: [{ code: "ST1", type: "FS", lag: 0 }] },
 
   // ── PLASTERING ────────────────────────────────────────────
   { code: "PL1", name: "Internal Plastering", phase: "PLASTERING", durationFormula: "PLASTERING", quantityUnit: "m2", predecessors: [{ code: "PA1", type: "FS", lag: 5 }, { code: "MEP1", type: "FS", lag: 0 }] },

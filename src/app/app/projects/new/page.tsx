@@ -42,7 +42,6 @@ interface FormState {
   numberOfUnits: number;
   numberOfBasements: number;
   numberOfBuildings: number;
-  perLocation: boolean;
   moduleCount: number;
   startDate: string;
   targetEndDate: string;
@@ -73,7 +72,6 @@ const initial: FormState = {
   // which is the first bug this engine work set out to fix.
   numberOfBasements: 0,
   numberOfBuildings: 1,
-  perLocation: false,
   moduleCount: 0,
   startDate: new Date().toISOString().slice(0, 10),
   targetEndDate: "",
@@ -147,7 +145,18 @@ export default function NewProjectWizard() {
     if (step === 1) return form.name.length >= 2 && form.code.length >= 2;
     if (step === 2) return form.country.length >= 2 && form.city.length >= 1;
     if (step === 3) return form.totalAreaSqm > 0 && form.numberOfFloors > 0;
-    if (step === 4) return Boolean(form.startDate);
+    // A target before the start is a contradiction, not a tight programme, and
+    // the engine answers it with a schedule that misses by its whole length.
+    // This gated only on the start date being present, so the pair reached the
+    // server unchecked; the schema now refuses it there too.
+    if (step === 4)
+      return (
+        Boolean(form.startDate) &&
+        !(
+          form.targetEndDate &&
+          new Date(form.targetEndDate) <= new Date(form.startDate)
+        )
+      );
     return true;
   };
 
@@ -174,7 +183,6 @@ export default function NewProjectWizard() {
           numberOfUnits: Number(form.numberOfUnits) || null,
           numberOfBasements: Number(form.numberOfBasements) || 0,
           numberOfBuildings: Number(form.numberOfBuildings) || 1,
-          perLocation: form.perLocation,
           moduleCount: Number(form.moduleCount) || null,
           startDate: form.startDate,
           targetEndDate: form.targetEndDate || null,
@@ -206,6 +214,14 @@ export default function NewProjectWizard() {
         throw new Error(genResult.error || "Failed to generate schedule");
 
       setStatusMsg("Schedule ready — redirecting…");
+      // Drop the client Router Cache before leaving. `force-dynamic` on the
+      // projects list only governs rendering on the server; Next 14 still
+      // replays a cached RSC payload for 30s on a Link navigation and for as
+      // long as the entry lives on browser back/forward. Creating through a
+      // route handler tells Next nothing, so a planner who created a project
+      // and then went back to the list was served the payload fetched before
+      // it existed - the project was in the database and absent from the page.
+      router.refresh();
       router.push(`/app/projects/${created.id}/schedule`);
     } catch (e) {
       setError((e as Error).message);
@@ -399,6 +415,13 @@ export default function NewProjectWizard() {
             </Field>
             <Field label="Target completion (optional)" unanswered={unanswered.has("targetEndDate")}>
               <input type="date" className={inputCls} value={form.targetEndDate} onChange={(e) => set("targetEndDate", e.target.value)} />
+              {form.targetEndDate &&
+                form.startDate &&
+                new Date(form.targetEndDate) <= new Date(form.startDate) && (
+                  <p className="mt-1 text-xs text-red-600">
+                    Completion must be after the start date.
+                  </p>
+                )}
             </Field>
             <Field label="Working days / week">
               <select className={inputCls} value={form.workingDaysPerWeek} onChange={(e) => set("workingDaysPerWeek", Number(e.target.value))}>

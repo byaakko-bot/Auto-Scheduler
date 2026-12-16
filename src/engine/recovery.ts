@@ -250,12 +250,19 @@ export function generateRecoveryPlan(
   // ── Remove lag from critical links ─────────────────────────────
   for (const node of input.nodes) {
     if (!criticalCodes.has(node.taskId)) continue;
-    for (const pred of node.predecessors) {
+    for (const [predIndex, pred] of node.predecessors.entries()) {
       if (pred.lag <= 0 || !criticalCodes.has(pred.taskId)) continue;
 
       const trial = clone(input.nodes);
       const t = trial.find((n) => n.taskId === node.taskId)!;
-      const link = t.predecessors.find((p) => p.taskId === pred.taskId)!;
+      // By position, not by taskId. A line-of-balance pair joins the same
+      // two activities twice, and looking the link up by predecessor id
+      // returned whichever was written first - so the option reported
+      // "shorten the lag on X" while actually shortening a different link
+      // between the same pair, and the saving it quoted was not the saving
+      // that edit would produce. clone() preserves order, so the index is
+      // the same link.
+      const link = t.predecessors[predIndex];
       link.lag = 0;
 
       const result = solve(trial, solveOpts);
@@ -284,7 +291,7 @@ export function generateRecoveryPlan(
   // ── Fast-track: overlap critical finish-to-start links ─────────
   for (const node of input.nodes) {
     if (!criticalCodes.has(node.taskId)) continue;
-    for (const pred of node.predecessors) {
+    for (const [predIndex, pred] of node.predecessors.entries()) {
       if (pred.type !== "FS" || pred.lag !== 0) continue;
       if (!criticalCodes.has(pred.taskId)) continue;
 
@@ -296,7 +303,7 @@ export function generateRecoveryPlan(
 
       const trial = clone(input.nodes);
       const t = trial.find((n) => n.taskId === node.taskId)!;
-      const link = t.predecessors.find((p) => p.taskId === pred.taskId)!;
+      const link = t.predecessors[predIndex]; // by position - see above
       link.type = "SS";
       link.lag = overlap;
 

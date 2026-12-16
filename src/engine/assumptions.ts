@@ -190,6 +190,21 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     status: ASSUMPTION_STATUS,
   },
   {
+    code: "METHOD_MODIFIERS",
+    value:
+      "steel 0.70, AAC panels 0.75, hybrid 0.72 unsourced; float buffers 8-20% all unsourced",
+    what: "Structure duration and float buffer by construction method.",
+    why: "Lived in constants.ts and was registered nowhere, so the engine's promise that no duration appears without a traceable origin was not kept for the figures driving every structural activity. Masonry and AAC blocks are now sourced to СП РК 1.03-102-2014* Табл. Б.5.1.1 (see NORMATIVE_VALUES); precast, modular and timber are corroborated; these three are not, and no float buffer is.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "STRUCTURE_CYCLE_DAYS_PER_FLOOR",
+    value: "RC 10 days per floor, down to modular 3",
+    what: "Irreducible formwork-rebar-pour-cure-strike cycle per storey.",
+    why: "Entirely unsourced, and registered nowhere until now. The cure component is the part that matters and it is no longer flat: COLD_CURE_FACTOR lengthens it in winter from the DIN minimum-curing table and Astana distripping practice. The base cycle itself still needs a planner.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
     code: "PERMIT_HOLIDAYS_IGNORED",
     value: "public holidays excluded",
     what: "Calendar-to-working-day conversion counts only the working week, not public holidays.",
@@ -283,24 +298,24 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
   // ── Item 6: seasons and statutory holidays ──
 
   {
-    code: "ASTANA_CLIMATE",
-    value: ASTANA_MONTHLY_MEAN_C.map((t) => t.toFixed(1)).join(", "),
-    what: "Monthly mean temperatures for Astana, used to decide which months a trade can work in.",
-    why: "Approximate 1991-2020 normals typed into a source file. Published datasets differ by two or three degrees, and several thresholds sit within a degree of April and October, so the working season can move by a whole month depending on whose figures are used. Hard-coded for Astana: any other city is currently treated as having no weather at all.",
+    code: "CLIMATE_COVERS_TWO_CITIES",
+    value: "Astana and Almaty only",
+    what: "Which locations the engine holds climate data for.",
+    why: "The arrays themselves are now verified station figures and have moved to NORMATIVE_VALUES. What remains an assumption is the coverage: every city other than these two is still scheduled with no weather at all, which is deliberate - guessing Astana's winter for a job in Tbilisi would be far worse than modelling none - but it means a Georgian or German programme carries no seasonal allowance whatever.",
     status: ASSUMPTION_STATUS,
   },
   {
     code: "WEATHER_THRESHOLDS",
-    value: "earthworks -5 °C, concrete/mortar/membranes/render +5 °C, dry erection -20 °C",
-    what: "The monthly mean below which each trade stops.",
-    why: "Judged, not sourced. Real limits depend on the specification — a concrete mix with accelerators and heated aggregate pours colder than +5 °C, and a contractor with enclosures works through a Kazakh winter at a cost. The engine stops the work rather than pricing the winter measures.",
+    value: "earthworks -5 °C, facade and external works +5 °C",
+    what: "The temperature thresholds that are still invented rather than sourced.",
+    why: "Concrete, masonry and membranes now carry sourced regimes and have moved to NORMATIVE_VALUES. These three have not. No source anywhere gives a temperature limit for excavating frozen ground, for paving or for planting. Facade is worse than unsourced: the German '+5 °C for render and paint' figures were checked and did not verify against any ATV text, and the defensible replacement is a dew-point rule - surface at least 3 °C above the ambient dew point - which needs data this engine does not hold. All three keep the value they always had rather than being loosened on an absence of evidence.",
     status: ASSUMPTION_STATUS,
   },
   {
     code: "WEATHER_ON_MONTHLY_MEANS",
-    value: "whole month blocked or open",
-    what: "A trade either works for a whole month or not at all.",
-    why: "A schedule built a year ahead cannot know a Tuesday's weather, so a monthly mean is the honest granularity. It does overstate the edges: early April and late October have workable spells this model throws away, and a mild winter week is not credited.",
+    value: "one factor per calendar month",
+    what: "Cold is applied a month at a time, from the month's mean temperature.",
+    why: "The curing table this now drives is keyed on the concrete's SURFACE temperature and is being fed the month's mean AIR temperature, which overstates the penalty - concrete is placed in daylight and generates its own heat. Astana is below +15 °C for nine months, so only June to August escape, which comes to roughly +12% on a 9-storey Astana frame. The direction is right and the bands are published; the magnitude is probably high, and is left high rather than tuned because no source gives an air-to-surface offset. No published rule works this way either. МДС 12-48.2009's test is explicitly a two-condition DAILY one - mean below +5 °C and minimum below 0 °C - and BUAK, the only fully numeric legally operative ruleset found, works on hourly measured quantities at a named station. A monthly mean also cannot tell Astana from Almaty as sharply as it should: both show five months under +5 °C despite a 9.9 °C gap in January. The fix is to run daily or hourly criteria over real series rather than to refine the array.",
     status: ASSUMPTION_STATUS,
   },
   {
@@ -335,9 +350,30 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
   },
   {
     code: "EARTHWORKS_PER_LOCATION",
-    value: "per location",
-    what: "Excavation is generated per house rather than once for the site.",
-    why: "Each house has its own dig and pad, so a gang moving between them is right. But bulk cut and fill across a sloping site is one shared operation, and this model cannot express the mix of the two.",
+    value: "per house, but once per stack",
+    what: "Excavation is generated per house on a BUILDING split, and once for the whole building on a FLOOR split.",
+    why: "Each house has its own dig and pad, so a gang moving between them is right. But bulk cut and fill across a sloping site is one shared operation, and this model cannot express the mix of the two. A nine-storey block has one dig, not nine - see STACK_WIDE_PHASES, which was added after per-floor copies were found carrying the whole building's quantity each.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "STACK_WIDE_PHASES",
+    value: "earthworks, foundations and roof are not divided by floor",
+    what: "Which phases stay single when a building is scheduled floor by floor.",
+    why: "A nine-storey block has one excavation, one foundation and one roof; splitting them by storey produced nine of each, and because below-ground quantities come from the building footprint rather than a location's floor area, every copy dug the whole basement. The judgement to draw the line at exactly these three is a modelling decision rather than a published rule - a planner building a stepped or terraced block with foundations at several levels would need it drawn differently.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "MIN_FLOORS_FOR_FLOW",
+    value: "3 storeys",
+    what: "How tall a stack must be before it is scheduled floor by floor by default.",
+    why: "A trade flow needs three zones to exist: one being worked by the leading trade, one by the trade behind it, one already finished. Measured against the Kazakh norm, splitting a 2-storey block moves it 1.26x -> 1.20x while raising the task count from 29 to 45; a 3-storey block moves 1.55x -> 1.31x and a 9-storey one 2.04x -> 1.32x. Three is where the accuracy starts to pay for the network it costs, which is a judgement about that trade-off and not a figure anybody publishes.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "STACK_FLOWS_UPWARD",
+    value: "every trade follows itself up the building, floor by floor",
+    what: "A per-floor copy of any activity waits for the same activity on the floor below.",
+    why: "For structure, envelope and roof this is gravity and not an assumption. For internal finishes it is a planning convention: a gang could legitimately work downwards from the top, or start in the middle, and some programmes do exactly that to get a show flat finished early. The engine applies one rule to all trades because it has no way to express the exception, and the conservative rule is the one that cannot produce a physically impossible programme.",
     status: ASSUMPTION_STATUS,
   },
   {
@@ -355,10 +391,10 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     status: ASSUMPTION_STATUS,
   },
   {
-    code: "WEATHER_DEFERS_NOT_STRETCHES",
-    value: "start pushed to the next workable month; only the remainder stretches",
-    what: "An activity whose predecessors free it up inside a closed season waits for a month its trade can work in, as a real start constraint. Only the days a season takes from it part-way through are treated as span it cannot work.",
-    why: "The alternative, which this replaced, let work begin in January and run slowly - it reached roughly the right finish date while reporting concrete being poured through a Kazakh winter, and it gave the predecessors float they did not have. What a planner should check is the converse risk: this model will not pull a start earlier to fit an activity inside a window, so a long activity started in September still straddles rather than waiting for the following spring.",
+    code: "WEATHER_STRETCHES_AND_DEFERS",
+    value: "stretch under measures; defer only where the work genuinely stops",
+    what: "Cold lengthens an activity rather than postponing it, except for the few trades with a real stop temperature.",
+    why: "This replaced a model that deferred everything past the whole closed season, which deleted five months a year from an Astana programme and could not reproduce a project that exists. Two things a planner should still check: the stretch is derived from the cure table applied to the engine's own cycle composition, not published as a factor by anyone; and the model still will not pull a start EARLIER to fit an activity inside a warm window, so a long activity beginning in September works through the winter slowly rather than waiting for spring.",
     status: ASSUMPTION_STATUS,
   },
   {
@@ -380,6 +416,65 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     value: "medium effort, claude-opus-5-5",
     what: "How much the extraction model is allowed to think about a document before answering.",
     why: "Extraction is reading rather than reasoning, so medium is the starting point. If planners find it missing figures they would have caught, this is the first thing to raise - and the cost of raising it is tokens, not correctness.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "WINTER_MEASURES_FACTOR",
+    value: "foundations and frame 1.25, masonry 1.30, roof 1.20",
+    what: "The time surcharge for working under winter measures, used only for trades that have no cure to lengthen.",
+    why: "No source in the whole body of research gives a winter-measures surcharge for any trade. The evidence quantifies cold in exactly two ways - the cure extension, which is sourced and is what the concrete trades actually use, and the hard floors on masonry and membranes. These four numbers have the right sign and a plausible magnitude and are otherwise mine. They matter most for masonry, which has no cure share and so is driven entirely by this figure. The first way to validate them is a contractor's own winter productivity records.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "KZ_RESPONSIBILITY_LEVEL",
+    value: "3rd responsibility level assumed for every Kazakh project",
+    what: "Which expertise period applies to a project: 15, 30, 45 or 60 working days.",
+    why: "The periods themselves are sourced and differ by responsibility level, but nothing in the research states the criteria that put a given building in a given level - so the engine cannot derive it, and picking 3rd rather than the 45-day 1st/2nd class is a choice, not a finding. It understates consent for any object above the smallest class. A planner who knows their object's level should set permitWeeks directly, which overrides the whole stack.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "INSTITUTIONAL_PREP_BY_AREA",
+    value: "building volume converted to floor area at a 4 m storey height",
+    what: "Which preparatory-period band a school or hospital falls in.",
+    why: "The norm keys institutional objects on capacity and building VOLUME in thousands of cubic metres. This engine holds only floor area, so the published volumes are divided by an assumed 4 m storey height to get area thresholds. The three bands and their month counts are sourced; the storey height is not, and a single-storey sports hall or a lab with deep services would sit in the wrong band.",
+    status: ASSUMPTION_STATUS,
+  },
+
+  {
+    code: "PARTITIONS_FOLLOW_THEIR_OWN_FLOOR",
+    value: "PA1 follows ST1 of its own floor, not the roof slab",
+    what: "What internal partitions wait for when a stack is scheduled floor by floor.",
+    why: "The template had PA1 <- ST2, so every floor's partitions waited for the single roof slab - the building-wide wait that per-location scheduling exists to remove. It survived that change only because ST2 was itself being replicated per floor, so the two errors cancelled and neither showed. Partitions now follow their own floor's frame, as EN1 and MEP1 already did. ASSUMPTION - to be validated: partitions on floor N arguably need the slab ABOVE them, which is cast with floor N+1's frame, so this is one floor optimistic; no source was found for a partitions lag, and EN1 and MEP1 carry SS lags of 10 and 15 days with no source either.",
+    status: ASSUMPTION_STATUS,
+  },
+
+  {
+    code: "ENCLOSURE_TEMP_C",
+    value: "+15 °C, the cure table's own baseline row",
+    what: "The temperature winter measures are taken to hold concrete at.",
+    why: "COLD_CURE_FACTOR's top row is 'at or above 15 °C, factor 1.0' - the temperature at which concrete gains strength at the rate the published cure periods assume - so heating to it removes the cure stretch rather than discounting it by an invented amount. Holding it inside a hoarded, heated frame is ordinary Kazakh winter practice and the standards prescribe the method rather than forbidding the season. Winter measures also LIFT the hard stops: a trade whose regime says it stops below a temperature is worked through that month inside the enclosure and charged the protection factor instead of losing the day, because the standards prescribe a method for the season rather than forbidding it. ASSUMPTION - to be validated: that site heating actually achieves and holds +15 °C, and that every stopped trade can in fact be enclosed. The engine cannot check either, so a site that hoards badly gets the schedule of a site that hoards well, and a trade that cannot practically be enclosed gets the schedule of one that can.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "WINTER_MEASURES_COST_NOT_MODELLED",
+    value: "no figure at all",
+    what: "What working the winter under heating and hoarding costs in money.",
+    why: "Winter measures are now a lever the fit search can pull to hold a date, and on an Astana job they are often the lever that holds it. The TIME is modelled: the cure stops stretching and the protection work is charged through measuresFactor. The MONEY is not - fuel, heaters, hoarding, the extra gang and the plant hire are absent, so the schedule shows a date held and says nothing about the bill for holding it. No source in this engine's research gives a rate, and inventing one would be exactly the thing the standing rule forbids. A planner reading 'target met with winter measures' must price them separately.",
+    status: ASSUMPTION_STATUS,
+  },
+  {
+    code: "LABOUR_CROWDING_NOT_MODELLED",
+    value: "crews divide work linearly and without limit",
+    what: "Whether putting more gangs on one workface stops helping.",
+    why: "effectiveOutputPerDay multiplies published crew output by the crew count with no congestion, workface-density or access penalty of any kind, and nothing caps the count: measured, 32 crews plaster 5,650 m2 inside a single 1,929 m2 floor plate in 3 days using 128 plasterers at full output, with no warning. The fit search therefore keeps its crew ceiling deliberately low - the recovery planner's own maxCrewsPerActivity of 6 is the nearest precedent in the repo - because a high crew count here is arithmetic rather than a plan. CRANEAGE_NOT_MODELLED records the narrower version of the same gap for precast and modules.",
+    status: ASSUMPTION_STATUS,
+  },
+
+  {
+    code: "FIT_SEARCH_SOLVE_BUDGET",
+    value: "32 CPM solves per fit search",
+    what: "How much work the search for a date-holding configuration may do.",
+    why: "Each attempt is a full schedule generation including the weather convergence loop. On a small five-storey block that is about 37 ms, but it scales with the network and the worst case - an unreachable target, which is the case this feature exists to report on - sweeps every stage to the crew ceiling. Measured at 32.6 s on a large project, past the hosting platform's function limit, which returns a 504 and no schedule at all. This is a TIME budget, not a modelling claim: it does not assert that 32 configurations are enough to find the best programme, only that they are as many as a request may spend. When the crew range is wider than the budget the step widens so the range is still swept, and the ceiling is always tried.",
     status: ASSUMPTION_STATUS,
   },
 ];

@@ -1,0 +1,16 @@
+-- A completion date the planner has not set is absent, not invented.
+--
+-- targetEndDate was NOT NULL while updateProjectSchema accepted null and PATCH
+-- mapped an empty field to SQL null, so clearing the date in project settings
+-- returned a 500 with a raw Prisma argument error. The field is labelled
+-- "(optional)" in the create wizard, so a planner has every reason to try.
+--
+-- The create route papered over the same hole from the other side: a blank
+-- target became start + 365 calendar days. That date was never asked for, and
+-- the fit search now escalates crews, winter measures and a seven-day week to
+-- hold it - so an invented deadline produced an invented recovery plan and a
+-- verdict about a date nobody had chosen.
+--
+-- Nullable is the honest shape: no target means no verdict, and the search
+-- simply reports the programme the project's own settings produce.
+ALTER TABLE "Project" ALTER COLUMN "targetEndDate" DROP NOT NULL;

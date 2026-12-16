@@ -35,7 +35,13 @@ export default async function ProjectSettingsPage({
           numberOfUnits: project.numberOfUnits ?? 0,
           numberOfBasements: project.numberOfBasements,
           numberOfBuildings: project.numberOfBuildings,
+          // null is a real value here - "nobody has said", so the engine
+          // decides. Collapsing it to false would silently record a choice
+          // the planner never made.
           perLocation: project.perLocation,
+          // Nullable on purpose: null is "nobody has said", and the fit search
+          // is then free to take winter measures if that is what holds the date.
+          winterMeasures: project.winterMeasures,
           moduleCount: project.moduleCount ?? 0,
           crewSize: project.crewSize,
           crewsPerTrade: project.crewsPerTrade,

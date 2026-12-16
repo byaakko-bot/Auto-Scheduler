@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/prisma";
 import { ensureProjectParties, fail, handleError, ok } from "@/lib/api";
 import { CircularDependencyError, ScheduleEngine } from "@/engine";
@@ -15,6 +16,17 @@ import type {
 } from "@/engine/types";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Seconds this route may run for.
+ *
+ * The fit search runs up to FIT_SEARCH_SOLVE_BUDGET full schedule generations
+ * before the transaction opens, and a large network measured 32.6 s. Without
+ * this the route ran on the platform default - 10 s on Hobby, 15 s on Pro - and
+ * returned a 504 with no schedule, deterministically, so retrying could not
+ * help. The solve budget bounds the work; this gives it room to finish.
+ */
+export const maxDuration = 300;
 
 export async function POST(
   req: Request,
@@ -74,11 +86,20 @@ export async function POST(
       project.startDate.getUTCFullYear()
     );
 
-    // Seasonal working windows, for the one city whose climate is known.
+    // Seasonal working windows, for the cities whose climate is known.
     // Anywhere else is scheduled as though weather does not exist, which is
-    // what every project did before and is visible as such rather than
-    // silently applying Astana's winter to a job in Dubai.
+    // visible as such rather than silently applying Astana's winter to a job
+    // in Dubai.
     const climate = climateForCity(project.city);
+
+    // Almaty sits in a seismic zone of 7 or above, which carries a x1.05
+    // duration coefficient under СП РК 1.03-101-2013* cl. 4.11 - the only one
+    // of that group the norm makes prescriptive rather than advisory. Derived
+    // from the city rather than asked of the user, because it is a fact about
+    // the ground and not a choice about the programme.
+    const seismicCity = ["almaty", "alma-ata", "almati"].includes(
+      (project.city ?? "").trim().toLowerCase()
+    );
 
     // Separate blocks drive facade quantity — eleven small buildings have far
     // more external wall than one block of the same total area — and govern
@@ -112,7 +133,15 @@ export async function POST(
       numberOfUnits: project.numberOfUnits ?? 1,
       numberOfBasements: project.numberOfBasements,
       numberOfBuildings,
-      perLocation: body.perLocation ?? project.perLocation,
+      // null (nobody has said) has to reach the engine as undefined, or the
+      // engine reads it as an explicit "no" and the default never fires.
+      perLocation: body.perLocation ?? project.perLocation ?? undefined,
+      // Same tri-state as perLocation: null means nobody has said, and the fit
+      // search is free to turn winter working on if that is what holds the
+      // date. An explicit false means the planner will not work the cold, and
+      // the search must respect it.
+      winterMeasures:
+        body.winterMeasures ?? project.winterMeasures ?? undefined,
       // Modular only. Null means not stated, and the takeoff says so rather
       // than hiding behind a number nobody chose.
       moduleCount: body.moduleCount ?? project.moduleCount ?? undefined,
@@ -131,6 +160,10 @@ export async function POST(
       workingHoursPerDay: project.workingHoursPerDay,
       holidays,
       climate,
+      // Statutory consent comes from the country's own stack rather than one
+      // global 63-day figure. A stated permitWeeks still wins over it.
+      country: project.country,
+      siteConditions: { seismic: seismicCity },
       permitWeeks,
       nearCriticalThreshold: project.nearCriticalThresholdDays,
       watchThreshold: project.watchThresholdDays,
@@ -265,7 +298,48 @@ export async function POST(
 
       db.project.update({
         where: { id: project.id },
-        data: { status: "ACTIVE" },
+        data: {
+          status: "ACTIVE",
+          // Written beside the planner's stated crews/measures/week, never
+          // over them: those are the question the search was asked, this is
+          // its answer. Before this the whole fit was computed and discarded,
+          // so the settings form showed "Crews per trade: 1" above an
+          // eight-crew schedule and nothing said whether the date was met.
+          // Written out field by field rather than spread: Prisma's Json
+          // input needs an index signature, which a named interface does not
+          // carry, and a double cast through unknown would silence the check
+          // that keeps this shape plain data.
+          fitSummary: fit
+            ? {
+                achieved: fit.achieved,
+                levers: {
+                  crews: fit.levers.crews,
+                  winterMeasures: fit.levers.winterMeasures,
+                  workingDaysPerWeek: fit.levers.workingDaysPerWeek,
+                },
+                // What the planner had already set. Without it a reader cannot
+                // tell an ESCALATION from the project's own resourcing, and the
+                // panel listed a six-day week the planner already worked as a
+                // measure "holding it takes".
+                baseline: {
+                  crews: fit.baseline.crews,
+                  workingDaysPerWeek: fit.baseline.workingDaysPerWeek,
+                },
+                overrunWorkingDays: fit.overrunWorkingDays,
+                overrunCalendarDays: fit.overrunCalendarDays,
+                criticalPathComposition: fit.criticalPathComposition.map(
+                  (c) => ({ reason: String(c.reason), days: c.days })
+                ),
+                explanation: fit.explanation,
+                targetEndDate: project.targetEndDate?.toISOString() ?? null,
+                // The last day work is actually done, not the zero-duration
+                // completion milestone that the solver dates a working day
+                // later - which made a met target sit beside a forecast after it.
+                forecastEndDate: fit.forecastEndDate.toISOString(),
+                computedAt: new Date().toISOString(),
+              }
+            : Prisma.DbNull,
+        },
       }),
     ]);
 
@@ -286,7 +360,11 @@ export async function POST(
             requested: true,
             achieved: fit.achieved,
             crewsRequired: fit.crews,
+            levers: fit.levers,
             residualGapDays: fit.residualGapDays,
+            overrunWorkingDays: fit.overrunWorkingDays,
+            overrunCalendarDays: fit.overrunCalendarDays,
+            criticalPathComposition: fit.criticalPathComposition,
             crewsSearchedUpTo: fit.maxCrewsSearched,
             attempts: fit.attempts,
             explanation: fit.explanation,

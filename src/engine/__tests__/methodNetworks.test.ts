@@ -133,7 +133,12 @@ describe("the defects the method networks fix", () => {
     const aac = task(gen({ constructionMethod: "AAC_PANELS" }), "PL1")!;
     const modular = task(gen({ constructionMethod: "MODULAR", moduleCount: 48 }), "PL1");
 
-    expect(rc.durationDays).toBeGreaterThan(90);
+    // This anchor dropped from 90 to 60 when the Kazakh low-rise coefficient
+    // landed: the fixture is a 2-storey residential house, so cl. 9.1.3's
+    // x0.7 for buildings of four storeys or fewer applies to it, and 101 days
+    // of render became 71. The claim this test actually makes is the ratio
+    // below, which both methods carry equally and which is untouched.
+    expect(rc.durationDays).toBeGreaterThan(60);
     // AAC takes a 3-5 mm skim, not 15-20 mm render.
     expect(aac.durationDays).toBeLessThan(rc.durationDays / 2);
     // Modular interiors are finished in the factory.

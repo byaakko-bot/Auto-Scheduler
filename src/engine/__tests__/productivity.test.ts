@@ -212,6 +212,12 @@ describe("structural cycle constraint", () => {
     buildingType: "RESIDENTIAL_APARTMENT" as const,
     startDate: new Date("2026-10-01T00:00:00.000Z"),
     workingDaysPerWeek: 7,
+    // These tests are about one activity's duration, so they ask for the
+    // summary network explicitly. A stack of three storeys or more is now
+    // scheduled floor by floor by default, which splits ST1 into ST1-L01..L05
+    // and makes a lookup by bare code find nothing. The physics is unchanged
+    // either way - see "the same frame however it is sliced" below.
+    perLocation: false,
   };
 
   it("will not build a five-storey frame in a week", () => {
@@ -223,7 +229,10 @@ describe("structural cycle constraint", () => {
       crews: 5,
     });
     const st1 = s.tasks.find((t) => t.code === "ST1")!;
-    expect(st1.durationDays).toBe(40); // 5 floors x 8-day cycle
+    // 5 floors x 10-day cycle. Was 8 days: AAC blocks here mean an RC frame
+    // with AAC infill - the cycle table says the frame "still cures" - so it
+    // cycles as the reinforced-concrete frame it actually is.
+    expect(st1.durationDays).toBe(50);
     expect(st1.durationBasis).toContain("cure");
   });
 
@@ -234,6 +243,33 @@ describe("structural cycle constraint", () => {
     const b = many.tasks.find((t) => t.code === "ST1")!.durationDays;
     expect(b).toBeGreaterThanOrEqual(40);
     expect(b).toBeLessThanOrEqual(a);
+  });
+
+  // The default changed, so this pins that the change did not alter the
+  // physics: five storeys at a ten-day cure cycle occupy fifty working days
+  // whether they are modelled as one activity or as five.
+  it("spans the same frame however it is sliced", () => {
+    const summary = generateSchedule({
+      ...base,
+      constructionMethod: "AAC_BLOCKS",
+      crews: 5,
+    });
+    const split = generateSchedule({
+      ...base,
+      constructionMethod: "AAC_BLOCKS",
+      crews: 5,
+      perLocation: true,
+    });
+
+    const whole = summary.tasks.find((t) => t.code === "ST1")!;
+    const floors = split.tasks.filter((t) => t.code.startsWith("ST1-"));
+    expect(floors.length).toBe(5);
+
+    const spanDays = floors.reduce((a, t) => a + t.durationDays, 0);
+    expect(spanDays).toBe(whole.durationDays);
+    for (const f of floors) {
+      expect(f.durationBasis ?? "", f.code).toContain("cure");
+    }
   });
 
   it("scales with the number of floors", () => {

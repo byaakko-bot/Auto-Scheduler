@@ -49,6 +49,83 @@ export const PROJECT_LEVEL_PHASES = new Set([
   "HANDOVER",
 ]);
 
+/**
+ * Phases that belong to a stack as a whole and must not be divided by floor.
+ *
+ * A nine-storey block has ONE excavation, ONE foundation and ONE roof. Copying
+ * them per storey produced nine excavations, nine foundations and nine roofs -
+ * and, because below-ground quantities are figured from the building
+ * FOOTPRINT rather than from the floor area handed to a location, every copy
+ * dug the whole building's basement rather than a ninth of it. Thirty-six
+ * below-ground tasks and 153 working days stood where four tasks and 17 days
+ * are real.
+ *
+ * Only for a FLOOR split. Twelve houses genuinely have twelve foundations, so
+ * a BUILDING split divides them correctly and this set does not apply.
+ */
+export const STACK_WIDE_PHASES = new Set(["EARTHWORKS", "FOUNDATIONS", "ROOF"]);
+
+/**
+ * Storeys a building needs before it is scheduled floor by floor by default.
+ *
+ * ASSUMPTION - to be validated. A trade flow needs at least three zones to
+ * exist at all: one the leading trade is working, one the following trade is
+ * working, and one already finished behind it. With two storeys there is
+ * almost nothing to flow, and the measurement bears that out - against СП РК
+ * 1.03-102-2014* Табл. Б.5.1.1, splitting a 2-storey block by floor moves it
+ * from 1.26x the norm to 1.20x while raising the task count from 29 to 45,
+ * where a 3-storey block moves 1.55x -> 1.31x and a 9-storey one 2.04x ->
+ * 1.32x. The benefit grows with height; three is where it starts to pay for
+ * the network it costs.
+ */
+export const MIN_FLOORS_FOR_FLOW = 3;
+
+/**
+ * Whether to schedule this project floor by floor when nobody has said.
+ *
+ * Scheduling a stack as a single set of building-wide activities makes every
+ * trade wait for the WHOLE building to reach its predecessor stage, so
+ * internal finishing cannot begin until the frame has topped out. Measured
+ * against the Kazakh duration norm that puts the finishing leg at 7.8-12.7x
+ * the published figure while the frame itself sits at 0.6-1.2x - the gap is
+ * almost entirely this one modelling choice. Floor-by-floor scheduling lets
+ * each trade follow the one before it up the building, which is how a
+ * multi-storey block is actually built, and brings the whole programme from
+ * 1.70-2.12x of the norm to 1.11-1.43x.
+ *
+ * A BUILDING split is deliberately NOT defaulted on. Twelve houses are twelve
+ * sites a gang drives between rather than a flow, the planner's crew count is
+ * what decides how many run at once, and the user asked for this default for
+ * multi-storey buildings.
+ */
+export function defaultPerLocation(plan: LocationPlan): boolean {
+  return plan.kind === "FLOOR" && plan.requested >= MIN_FLOORS_FOR_FLOW;
+}
+
+/**
+ * The same answer from a project's own inputs, for callers that have not
+ * built a location plan - the create-project route and the new-project form,
+ * which need to store a boolean before any schedule exists.
+ */
+export function defaultPerLocationFor(
+  inputs: Pick<ProjectInputs, "buildingType" | "numberOfFloors"> &
+    Partial<ProjectInputs>
+): boolean {
+  return defaultPerLocation(
+    deriveLocations({
+      totalAreaSqm: 0,
+      numberOfUnits: 0,
+      crewSize: 1,
+      crews: 1,
+      productivityRates: {},
+      constructionMethod: "REINFORCED_CONCRETE",
+      startDate: new Date(0),
+      workingDaysPerWeek: 5,
+      ...inputs,
+    } as ProjectInputs)
+  );
+}
+
 /** Building types scheduled floor by floor rather than building by building. */
 const STACKED_TYPES = new Set([
   "RESIDENTIAL_APARTMENT",
@@ -148,6 +225,7 @@ export function inputsForOneLocation(
       totalAreaSqm: inputs.totalAreaSqm / n,
       numberOfUnits: Math.max(Math.round((inputs.numberOfUnits ?? n) / n), 1),
       numberOfBuildings: 1,
+      normStoreys: inputs.normStoreys ?? inputs.numberOfFloors,
       moduleCount:
         inputs.moduleCount === undefined
           ? undefined
@@ -162,8 +240,16 @@ export function inputsForOneLocation(
     ...inputs,
     totalAreaSqm: inputs.totalAreaSqm / n,
     numberOfFloors: 1,
+    // The building is still as tall as it was. Without this the norm's
+    // low-rise test reads 1 storey off a per-floor copy and discounts a
+    // tower as though it were a bungalow.
+    normStoreys: inputs.normStoreys ?? inputs.numberOfFloors,
     numberOfUnits: Math.max(Math.round((inputs.numberOfUnits ?? n) / n), 1),
     numberOfBuildings: 1,
+    // A storey is not a basement. The substructure is scheduled once for the
+    // whole stack (STACK_WIDE_PHASES), from the project's own inputs, so a
+    // per-floor copy must not carry basement levels of its own.
+    numberOfBasements: 0,
   };
 }
 
@@ -189,7 +275,10 @@ export function expandForLocations(
   const locations = plan.locations;
   if (locations.length <= 1) return template;
 
-  const isProjectLevel = (t: TaskTemplate) => PROJECT_LEVEL_PHASES.has(t.phase);
+  const isProjectLevel = (t: TaskTemplate) =>
+    PROJECT_LEVEL_PHASES.has(t.phase) ||
+    (plan.kind === "FLOOR" &&
+      (STACK_WIDE_PHASES.has(t.phase) || t.stackWide === true));
   const levelByCode = new Map(template.map((t) => [t.code, isProjectLevel(t)]));
 
   const out: TaskTemplate[] = [];
@@ -216,12 +305,29 @@ export function expandForLocations(
           : p
       );
 
-      // The crew-return edge. With one crew this gang works house 1, then 2,
-      // then 3; with three crews, houses 1, 2 and 3 run together and house 4
-      // waits for house 1's gang to come free. Expressed as a dependency so
-      // the CPM levels it and the float stays honest.
+      // What the next copy of this activity has to wait for.
+      //
+      // For separate buildings it is crew availability: with one crew this
+      // gang works house 1, then 2, then 3; with three crews, houses 1, 2 and
+      // 3 run together and house 4 waits for house 1's gang to come free.
+      //
+      // For a STACK it is gravity, and that is a stricter rule. The crew
+      // edge alone let four storeys of a nine-storey building be cast at the
+      // same time on four crews, with nothing at all requiring storey 2 to
+      // follow storey 1 - at nine crews the engine erected nine storeys in a
+      // day. The schedules that came out of it matched the Kazakh norm
+      // closely, which was flattering and meaningless: they matched because
+      // they were building the tower out of order.
+      //
+      // One edge, not both. Floor-below-first is already stricter than any
+      // crew edge, and emitting the two of them would join the same pair of
+      // activities twice - which the Dependency table cannot store, because
+      // its unique key is (predecessor, successor) with no link type.
       const crews = Math.max(crewsPerTrade, 1);
-      const previous = locations[loc.index - crews];
+      const previous =
+        plan.kind === "FLOOR"
+          ? locations[loc.index - 1]
+          : locations[loc.index - crews];
       if (previous) {
         predecessors.push({
           code: codeFor(task.code, previous),

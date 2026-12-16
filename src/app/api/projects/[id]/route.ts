@@ -1,5 +1,6 @@
 import { db } from "@/lib/prisma";
 import { fail, handleError, ok } from "@/lib/api";
+import { Prisma } from "@prisma/client";
 import { updateProjectSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ const SCHEDULE_DRIVING = new Set([
   "numberOfBasements",
   "numberOfBuildings",
   "perLocation",
+  "winterMeasures",
   "moduleCount",
   // Resourcing drives durations as directly as geometry does: crews divide
   // quantity-driven work, the consent period is a duration in itself, and a
@@ -132,6 +134,15 @@ export async function PATCH(
     if (effectiveTarget && effectiveStart && effectiveTarget <= effectiveStart) {
       return fail("Target end date must be after the start date", 422);
     }
+
+    // The stored fit verdict describes the inputs it was computed from, and it
+    // carries its OWN targetEndDate and forecast date. Editing a driving field
+    // leaves it asserting a conclusion about a project that no longer exists -
+    // worst of all a green "this programme holds your completion date" over a
+    // target that has since been pulled three months earlier. The route already
+    // knows exactly which fields do that; it just never acted on it.
+    const stales = Object.keys(data).filter((k) => SCHEDULE_DRIVING.has(k));
+    if (stales.length > 0) data.fitSummary = Prisma.DbNull;
 
     const project = await db.project.update({
       where: { id: params.id },

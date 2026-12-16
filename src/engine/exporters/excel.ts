@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { ENGINE_ASSUMPTIONS } from "../assumptions";
+import { NORMATIVE_VALUES } from "../normative";
 import type { ExportLink, ExportProject, ExportTask } from "./msproject";
 
 /**
@@ -158,6 +159,35 @@ export async function toExcel(
     const row = aSheet.addRow([a.code, String(a.value), a.what, a.why, a.status]);
     row.getCell(3).alignment = { wrapText: true, vertical: "top" };
     row.getCell(4).alignment = { wrapText: true, vertical: "top" };
+  }
+
+  // ── Sources ───────────────────────────────────────────────────────
+  // Kept as its own sheet rather than mixed into Assumptions, because the two
+  // say opposite things. An assumption is somebody's judgement awaiting a
+  // planner; a source is a document that planner can look up and argue with.
+  // Flattening them together would hide which is which, which is the whole
+  // point of having sourced the figures.
+  const sSheet = wb.addWorksheet("Sources");
+  header(sSheet, [
+    ["Code", 30],
+    ["Value", 44],
+    ["What it governs", 56],
+    ["Source", 72],
+    ["Country", 18],
+    ["Normative or observed", 22],
+  ]);
+  for (const n of NORMATIVE_VALUES) {
+    const row = sSheet.addRow([
+      n.code,
+      n.value,
+      n.what,
+      n.source,
+      n.country,
+      n.kind,
+    ]);
+    for (const cell of [2, 3, 4]) {
+      row.getCell(cell).alignment = { wrapText: true, vertical: "top" };
+    }
   }
 
   // ── Project ───────────────────────────────────────────────────────

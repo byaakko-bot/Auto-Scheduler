@@ -1,24 +1,34 @@
 /**
  * Seasonal working windows and statutory holidays.
  *
- * Astana is hard-coded, as agreed: it is one of the coldest capitals in the
- * world and the only location this product has real projects in. Everything
- * here is an assumption pending a planner's review, and the climate figures
- * in particular should come from a met office dataset rather than a constant
- * in a source file.
+ * The climate figures and every temperature threshold in this file are now
+ * sourced; they live in `normative.ts` with the document each came from, and
+ * are re-exported here so the rest of the engine keeps one import for
+ * weather. What remains an assumption is marked as one in `assumptions.ts`.
+ *
+ * The model changed shape in December 2026. It used to hold one temperature
+ * per phase and treat falling below it as a stop, which deleted five months a
+ * year from an Astana programme. No published rule works that way, and the
+ * output was falsifiable: ЖК «Дармен-1» completed in 17 months spanning two
+ * complete Astana winters, and Kazakh housing is commissioned every January.
+ * Cold slows this work down; it does not switch it off.
  */
 
-/**
- * Monthly mean temperature, °C, January first.
- *
- * Approximate 1991-2020 normals for Astana (51.13°N, 71.37°E). Published
- * figures differ by two or three degrees between datasets, which matters here
- * because several thresholds sit near +5 °C — April at 5.5 and October at 5.0
- * are both inside the working window by less than a degree.
- */
-export const ASTANA_MONTHLY_MEAN_C = [
-  -14.5, -13.5, -6.5, 5.5, 13.5, 19.5, 21.0, 19.0, 13.0, 5.0, -5.0, -12.0,
-];
+import {
+  ALMATY_MONTHLY_MEAN_C,
+  ASTANA_MONTHLY_MEAN_C,
+  COLD_REGIME,
+  coldCureFactor,
+  coldMonthFactor,
+  type ColdRegime,
+} from "./normative";
+
+export {
+  ASTANA_MONTHLY_MEAN_C,
+  ALMATY_MONTHLY_MEAN_C,
+  coldCureFactor,
+  coldMonthFactor,
+};
 
 export interface Climate {
   name: string;
@@ -30,60 +40,144 @@ export const ASTANA: Climate = {
   monthlyMeanC: ASTANA_MONTHLY_MEAN_C,
 };
 
-/**
- * Lowest monthly mean temperature at which a phase can proceed.
- *
- * Measured against the month's mean rather than a daily forecast: a schedule
- * built a year out cannot know the weather on a Tuesday, and a monthly mean
- * is the figure a planner would use for a seasonal allowance.
- *
- * Internal trades are absent on purpose. Once the building is watertight the
- * work is under cover and temporarily heated, so winter does not stop it.
- */
-export const PHASE_MIN_TEMP_C: Record<string, number> = {
-  // Frozen ground cannot be dug or compacted economically.
-  EARTHWORKS: -5,
-  // Concrete needs winter measures below +5 °C and is normally stopped well
-  // before the mean reaches freezing.
-  FOUNDATIONS: 5,
-  STRUCTURE: 5,
-  // Mortar will not cure, and panel joints and adhesives have the same limit.
-  ENVELOPE: 5,
-  // Membranes and adhesives have a stated minimum application temperature.
-  ROOF: 5,
-  FACADE: 5,
-  // Paving, kerbs and planting.
-  EXTERNAL_WORKS: 5,
+export const ALMATY: Climate = {
+  name: "Almaty, Kazakhstan",
+  monthlyMeanC: ALMATY_MONTHLY_MEAN_C,
 };
 
 /**
  * Activities that keep working in the cold despite their phase.
  *
  * A dry structure is bolted or craned together, not poured, so it is not
- * waiting on anything to cure. This is the difference between a steel or
- * modular frame and a concrete one in a Kazakh winter, and without it the
- * engine would stop a modular job for five months a year for no reason.
+ * waiting on anything to cure.
+ *
+ * The -20 °C figure is NOT sourced and is deliberately left in
+ * `assumptions.ts` rather than promoted here. The research found no
+ * temperature threshold for dry erection anywhere, and МДС 12-48.2009's
+ * "as a rule to -20 °C" governs heated-wire CONCRETING - borrowing it for
+ * steel erection would be a misuse of a real citation, which is worse than an
+ * admitted guess.
  */
 export const COLD_TOLERANT_ACTIVITIES: Record<string, number> = {
   ST1: -20, // frame erection: steel, precast, AAC panels, module setting
   ST2: -20,
   ST4: -20, // inter-module seals, applied dry
-  F2: 5, // basement walls are cast in situ, so they are not tolerant
 };
 
-/** Minimum workable mean temperature for one activity, or null if unaffected. */
+/**
+ * Activities that are wet work even inside an otherwise dry network.
+ *
+ * A basement wall is in-situ reinforced concrete whatever the frame above it
+ * is made of, so it takes its phase's regime rather than the dry-erection
+ * tolerance. This used to be expressed by giving F2 an entry of +5 in
+ * COLD_TOLERANT_ACTIVITIES, which worked while thresholds were a single
+ * number and broke the moment they became a regime: the tolerance path turned
+ * that +5 into a hard STOP at +5 °C, so basement walls in a modular or
+ * precast job lost their whole winter - reinstating, for exactly one
+ * activity, the deleted-season behaviour this model exists to remove.
+ */
+export const WET_DESPITE_DRY_NETWORK = new Set(["F2"]);
+
+/**
+ * How a phase responds to cold: when measures start, how much they cost, and
+ * whether there is a temperature below which the work genuinely stops.
+ *
+ * Earthworks is the one entry still carrying an invented number. No source in
+ * the whole sweep gives a temperature threshold for excavating frozen ground,
+ * so -5 °C stays an assumption and stays labelled as one.
+ *
+ * FACADE is deliberately absent. Every German "+5 °C for render and paint"
+ * figure traced back to forum material with inconsistent standard references
+ * and none survived verification. The defensible rule is a dew-point one -
+ * surface at least 3 °C above the ambient dew point - and this engine holds
+ * no dew-point data, so it models no facade restriction rather than a
+ * plausible-looking one. Recorded as a gap, not quietly filled.
+ */
+export const UNSOURCED_EARTHWORKS_STOP_C = -5;
+
+export const PHASE_COLD_RESPONSE: Record<string, ColdRegime> = {
+  ...COLD_REGIME,
+  EARTHWORKS: {
+    measuresBelowC: 0,
+    measuresFactor: 1.2,
+    stopBelowC: UNSOURCED_EARTHWORKS_STOP_C,
+    source: "ASSUMPTION - no source found for any earthworks temperature limit",
+  },
+  // Render, paint and external works keep the stop they always had, at the
+  // old +5 °C, and keep it labelled as the assumption it is.
+  //
+  // This is deliberate restraint. The evidence refuted the German "+5 °C for
+  // render and paint" citations, but refuting a citation is not the same as
+  // establishing that the work proceeds - and the honest replacement, a
+  // dew-point rule, needs dew-point data this engine does not hold. Dropping
+  // the restriction outright would have silently made every facade and
+  // external-works programme more optimistic on the strength of an absence of
+  // evidence. So only the three trades the evidence actually speaks to -
+  // concrete, masonry and membranes - changed behaviour.
+  FACADE: {
+    measuresBelowC: 5,
+    measuresFactor: 1.2,
+    stopBelowC: 5,
+    source:
+      "ASSUMPTION - the +5 °C render/paint figures did not verify; the sourced rule is dew-point based (surface >= 3 °C above dew point, Teknos/ISO 12944 lineage) and needs data the engine lacks",
+  },
+  EXTERNAL_WORKS: {
+    measuresBelowC: 5,
+    measuresFactor: 1.2,
+    stopBelowC: 5,
+    source: "ASSUMPTION - no source found for paving, kerbs or planting",
+  },
+};
+
+/**
+ * Lowest mean temperature at which a phase can proceed at all.
+ *
+ * Retained because the recovery planner and the health checks read it, but it
+ * now reports the STOP temperature, not the measures threshold. Most trades
+ * have no stop temperature and so are absent: that absence is the fix.
+ */
+export const PHASE_MIN_TEMP_C: Record<string, number> = Object.fromEntries(
+  Object.entries(PHASE_COLD_RESPONSE)
+    .filter(([, r]) => r.stopBelowC !== null)
+    .map(([phase, r]) => [phase, r.stopBelowC as number])
+);
+
+/** How one activity responds to cold, or null where cold is irrelevant. */
+export function coldResponseFor(
+  activityCode: string,
+  phase: string,
+  isDryStructure: boolean
+): ColdRegime | null {
+  if (
+    isDryStructure &&
+    !WET_DESPITE_DRY_NETWORK.has(activityCode) &&
+    activityCode in COLD_TOLERANT_ACTIVITIES
+  ) {
+    return {
+      measuresBelowC: COLD_TOLERANT_ACTIVITIES[activityCode],
+      measuresFactor: 1.1,
+      stopBelowC: COLD_TOLERANT_ACTIVITIES[activityCode],
+      source: "ASSUMPTION - dry erection tolerance, no source found",
+    };
+  }
+  return PHASE_COLD_RESPONSE[phase] ?? null;
+}
+
+/**
+ * Minimum workable mean temperature for one activity, or null if unaffected.
+ *
+ * Kept for callers that only need the hard floor. Returns null where the
+ * trade has no stop temperature, which now includes concrete.
+ */
 export function minTempFor(
   activityCode: string,
   phase: string,
   isDryStructure: boolean
 ): number | null {
-  if (isDryStructure && activityCode in COLD_TOLERANT_ACTIVITIES) {
-    return COLD_TOLERANT_ACTIVITIES[activityCode];
-  }
-  return PHASE_MIN_TEMP_C[phase] ?? null;
+  return coldResponseFor(activityCode, phase, isDryStructure)?.stopBelowC ?? null;
 }
 
-/** Whether a given date falls inside a month this activity cannot work in. */
+/** Whether a date falls in a month this activity cannot work in at all. */
 export function isWeatherBlocked(
   date: Date,
   minTempC: number,
@@ -92,10 +186,100 @@ export function isWeatherBlocked(
   return climate.monthlyMeanC[date.getUTCMonth()] < minTempC;
 }
 
-/** Months a trade with this threshold cannot work, as month indices. */
+/**
+ * Working days this activity loses across a span, counting a stopped month as
+ * a whole day lost and a month under winter measures as the fraction its
+ * measures factor implies.
+ *
+ * This is the difference between the old model and this one. A concrete frame
+ * in an Astana January is not idle: it is working at roughly a third of its
+ * summer rhythm, under enclosure and heating, and the programme stretches
+ * instead of stopping.
+ */
+export function coldPenaltyDays(
+  monthMeansAcrossSpan: number[],
+  response: ColdRegime,
+  contentDays?: number,
+  enclosureC?: number
+): number {
+  // `contentDays` is the activity's WORK CONTENT - the days of actual work,
+  // before any winter allowance. The months are sampled across the ELAPSED
+  // span, because that is what decides which months the activity runs
+  // through, but the stretch is charged on the content.
+  //
+  // Charging it on the elapsed span instead charges the winter on top of
+  // itself: the engine re-solves with the allowance added, hands the longer
+  // span back, and stretches the days the stretch itself created. With
+  // (factor - 1) per elapsed day that diverged outright - a 20-day winter
+  // frame activity ran 28 -> 68 -> 124 -> 202 -> 311 -> 464 days and stopped
+  // only because the pass limit ran out. With (1 - 1/factor) per elapsed day
+  // it converges on the right answer, but approaches it from below over about
+  // seven passes, and the engine runs six - so the number a planner saw would
+  // have depended on the iteration limit.
+  //
+  // Charging the content directly lands on the same fixed point in one pass:
+  // a span of W content days at factor f settles at f x W elapsed days.
+  let stoppedDays = 0;
+  let factorSum = 0;
+  let workableDays = 0;
+
+  // A hard stop is a statement about an UNPROTECTED site. Under winter
+  // measures the trade works through the month inside the enclosure and pays
+  // the protection factor instead, because heating and hoarding is precisely
+  // what the standards prescribe for the season rather than forbidding it.
+  // Without this, winterMeasures was a complete no-op for every trade with a
+  // stop - earthworks, facade, external works - which are exactly the trades a
+  // planner buys heaters and hoarding for: measured, 13 activities still
+  // waiting for spring on a project set to work the winter throughout.
+  const measuresLiftStops = enclosureC !== undefined;
+
+  for (const mean of monthMeansAcrossSpan) {
+    if (
+      !measuresLiftStops &&
+      response.stopBelowC !== null &&
+      mean < response.stopBelowC
+    ) {
+      stoppedDays += 1; // the whole day is gone
+    } else {
+      // coldMonthFactor returns 1 where the month costs nothing, so it is
+      // asked unconditionally rather than gated on the measures threshold - a
+      // cure lengthens from +15 °C down, well before measures begin.
+      factorSum += coldMonthFactor(mean, response, enclosureC);
+      workableDays += 1;
+    }
+  }
+
+  if (workableDays === 0) return stoppedDays;
+
+  const meanFactor = factorSum / workableDays;
+  // Fall back to the elapsed span only when no content is supplied, which
+  // keeps the function usable on its own in tests.
+  const content = contentDays ?? workableDays;
+  const share = workableDays / monthMeansAcrossSpan.length;
+  const stretch = content * share * (meanFactor - 1);
+  // Rounded before it reaches the caller's Math.ceil. A factor of exactly 2.4
+  // makes (factor - 1) 1.4000000000000001 in binary floating point, so a
+  // 20-day activity came to 28.000000000000004 days of penalty and got
+  // ceilinged up to 29 - one phantom day per activity, from arithmetic noise
+  // rather than from any decision about the weather.
+  return stoppedDays + Math.round(stretch * 1e6) / 1e6;
+}
+
+
+/** Months a trade with this stop temperature cannot work, as month indices. */
 export function blockedMonths(minTempC: number, climate: Climate): number[] {
   return climate.monthlyMeanC
     .map((mean, month) => (mean < minTempC ? month : -1))
+    .filter((m) => m >= 0);
+}
+
+/** Months in which a trade works, but only under winter measures. */
+export function measuresMonths(response: ColdRegime, climate: Climate): number[] {
+  return climate.monthlyMeanC
+    .map((mean, month) => {
+      const stopped = response.stopBelowC !== null && mean < response.stopBelowC;
+      return !stopped && mean < response.measuresBelowC ? month : -1;
+    })
     .filter((m) => m >= 0);
 }
 
@@ -114,13 +298,16 @@ const MONTH_NAMES = [
   "December",
 ];
 
+export function describeMonths(months: number[]): string {
+  if (months.length === 0) return "no months";
+  return months.map((m) => MONTH_NAMES[m]).join(", ");
+}
+
 export function describeBlockedMonths(
   minTempC: number,
   climate: Climate
 ): string {
-  const months = blockedMonths(minTempC, climate);
-  if (months.length === 0) return "no months";
-  return months.map((m) => MONTH_NAMES[m]).join(", ");
+  return describeMonths(blockedMonths(minTempC, climate));
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -221,6 +408,9 @@ export function climateForCity(city: string | null | undefined): Climate | undef
   const key = (city ?? "").trim().toLowerCase();
   if (key === "astana" || key === "nur-sultan" || key === "nursultan") {
     return ASTANA;
+  }
+  if (key === "almaty" || key === "alma-ata" || key === "almati") {
+    return ALMATY;
   }
   return undefined;
 }

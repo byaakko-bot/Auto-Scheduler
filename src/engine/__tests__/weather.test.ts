@@ -4,6 +4,7 @@ import { DEFAULT_PRODUCTIVITY } from "../constants";
 import {
   ASTANA,
   blockedMonths,
+  PHASE_COLD_RESPONSE,
   holidaysForCountry,
   kazakhstanHolidays,
   minTempFor,
@@ -74,7 +75,11 @@ describe("Astana's working season", () => {
 
   it("shuts earthworks out of the hard-frozen months only", () => {
     // Frozen ground, not curing: a lower threshold and a shorter stoppage.
-    expect(blockedMonths(-5, ASTANA)).toEqual([0, 1, 2, 11]);
+    // November joined this list when the climate array was replaced with the
+    // verified station figures: the mean is -5.2 °C, not the -5.0 that was
+    // typed in before, and the threshold is a strict <. A month decided by a
+    // rounding choice is exactly what sourcing the array was meant to stop.
+    expect(blockedMonths(-5, ASTANA)).toEqual([0, 1, 2, 10, 11]);
   });
 
   it("lets a dry frame carry on through the winter", () => {
@@ -175,9 +180,28 @@ describe("Astana's working season", () => {
     expect(autumn.projectEndDate.getTime()).toBeGreaterThan(
       spring.projectEndDate.getTime()
     );
-    expect(autumn.projectDurationWorkingDays).toBeLessThan(
-      spring.projectDurationWorkingDays
-    );
+    // There is deliberately NO assertion ordering the two working-day totals,
+    // and that is a correction of this test rather than a gap in it.
+    //
+    // The assertion was "<" under the old deferral model, was flipped to ">"
+    // when the model started stretching instead, and would have to flip back
+    // now that the cure applies from +15 °C rather than +5 °C. A number that
+    // has to be re-flipped every time the model changes was never testing a
+    // property; it was recording whichever way the code happened to run.
+    //
+    // Under a stretch model the working-day total is not monotonic in the
+    // start date: it depends on which activities land in which months, and a
+    // spring start can easily spend more of its structural work in the cold
+    // than an autumn one. The finish date asserted above IS monotonic, is
+    // what a planner is held to, and is the claim this test makes.
+    //
+    // What is still worth pinning is that neither start is absurd.
+    for (const s of [spring, autumn]) {
+      expect(s.projectDurationWorkingDays).toBeGreaterThan(0);
+      expect(s.projectDurationWorkingDays).toBeLessThan(
+        Math.min(spring.projectDurationWorkingDays, autumn.projectDurationWorkingDays) * 1.5
+      );
+    }
   });
 
   it("reports how much of the programme is weather", () => {
@@ -204,16 +228,35 @@ describe("Astana's working season", () => {
 });
 
 describe("thresholds by trade", () => {
+  // `minTempFor` now reports the temperature at which a trade STOPS, not the
+  // one at which winter measures begin. Most trades have no such temperature,
+  // and that absence is the correction: three independent systems - VDZ B 21,
+  // ACI 306R-16 and МДС 12-48.2009 - describe +5 °C as the point where
+  // heating and enclosure start, not where work ends.
   it.each([
-    ["EARTHWORKS", -5],
-    ["FOUNDATIONS", 5],
-    ["ENVELOPE", 5],
-    ["ROOF", 5],
+    // The only genuine numeric floor in the whole body of evidence: masonry
+    // units are not laid below 20 °F. TMS 602 via IMI Table 1.
+    ["ENVELOPE", -6.7],
+    // Bitumen thick coatings state a minimum application temperature, and
+    // some products go to +1 °C. The one trade whose stop is real.
+    ["ROOF", 1],
+    // Both still assumptions, and both deliberately left at the value they
+    // always had rather than loosened on an absence of evidence.
     ["FACADE", 5],
     ["EXTERNAL_WORKS", 5],
-  ])("stops %s below %i °C", (phase, expected) => {
-    expect(minTempFor("X1", phase, false)).toBe(expected);
+    ["EARTHWORKS", -5],
+  ])("stops %s below %s °C", (phase, expected) => {
+    expect(minTempFor("X1", phase as string, false)).toBe(expected);
   });
+
+  it.each(["FOUNDATIONS", "STRUCTURE"])(
+    "does not stop %s at any temperature - concrete works under measures",
+    (phase) => {
+      expect(minTempFor("X1", phase, false)).toBeNull();
+      expect(PHASE_COLD_RESPONSE[phase].measuresBelowC).toBe(5);
+      expect(PHASE_COLD_RESPONSE[phase].measuresFactor).toBeGreaterThan(1);
+    }
+  );
 
   it.each(["PARTITIONS", "PLASTERING", "FINISHING", "MEP_ROUGH", "HANDOVER"])(
     "does not stop %s at all",
@@ -223,8 +266,15 @@ describe("thresholds by trade", () => {
   );
 
   it("treats a cast basement wall as wet even in a dry network", () => {
-    // F2 is in-situ reinforced concrete whatever the frame above it is.
-    expect(minTempFor("F2", "FOUNDATIONS", true)).toBe(5);
+    // F2 is in-situ reinforced concrete whatever the frame above it is, so it
+    // takes its phase's regime - which, like all concrete now, has no stop
+    // temperature at all. It used to return +5 here, and that +5 was being
+    // read as a hard STOP once thresholds became regimes, so basement walls
+    // in a precast or modular job silently lost their whole winter.
+    expect(minTempFor("F2", "FOUNDATIONS", true)).toBe(
+      minTempFor("F2", "FOUNDATIONS", false)
+    );
+    expect(minTempFor("F2", "FOUNDATIONS", true)).toBeNull();
     expect(minTempFor("ST1", "STRUCTURE", true)).toBe(-20);
   });
 });

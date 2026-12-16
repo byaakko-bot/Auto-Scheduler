@@ -212,6 +212,10 @@ describe("Excel", () => {
       "Schedule",
       "Links",
       "Assumptions",
+      // Sourced figures get their own sheet rather than being mixed into
+      // Assumptions: one is somebody's judgement awaiting a planner, the
+      // other is a document that planner can look up and argue with.
+      "Sources",
       "Project",
     ]);
 

@@ -3,6 +3,7 @@ import {
   BASEMENT_WALL_CYCLE_DAYS_PER_LEVEL,
   PRECAST_TOPPING_CYCLE_DAYS_PER_FLOOR,
 } from "./assumptions";
+import { NORM_METHOD_FACTOR } from "./normative";
 import type { ConstructionMethod, ProductivityRates } from "./types";
 
 // Appendix B — phase colour coding (hex).
@@ -33,21 +34,56 @@ export function phaseColor(phase: string): string {
   return PHASE_COLORS[phase] ?? "#64748B";
 }
 
-// Appendix A — construction method modifiers.
+/**
+ * Appendix A — construction method modifiers.
+ *
+ * `structureDurationFactor` is calibrated against СП РК 1.03-102-2014*
+ * Табл. Б.5.1.1, taking the above-ground leg with in-situ monolithic as 1.00.
+ * Three entries are sourced, three are corroborated, three are still guesses,
+ * and the comments say which is which - see NORM_METHOD_FACTOR.
+ *
+ * `floatBufferPct` is sourced from nothing at all and remains an assumption.
+ */
 export interface MethodModifier {
   structureDurationFactor: number;
   floatBufferPct: number;
 }
 
 export const METHOD_MODIFIERS: Record<ConstructionMethod, MethodModifier> = {
-  REINFORCED_CONCRETE: { structureDurationFactor: 1.0, floatBufferPct: 0.1 },
-  MASONRY_BLOCKWORK: { structureDurationFactor: 0.85, floatBufferPct: 0.08 },
+  // The norm's own baseline.
+  REINFORCED_CONCRETE: {
+    structureDurationFactor: NORM_METHOD_FACTOR.MONOLITHIC,
+    floatBufferPct: 0.1,
+  },
+  // Was 0.85 — faster than in-situ concrete, which no source supports. The
+  // Kazakh table puts brick and small blocks at 1.125 and 1.10, and the
+  // Soviet parent at 1.00. Load-bearing masonry is slower, not quicker.
+  MASONRY_BLOCKWORK: {
+    structureDurationFactor: NORM_METHOD_FACTOR.MASONRY,
+    floatBufferPct: 0.08,
+  },
+  // ASSUMPTION: nothing in the sourced material covers steel frame duration.
   STEEL_FRAME: { structureDurationFactor: 0.7, floatBufferPct: 0.12 },
+  // Thüringen prefab-to-conventional for detached houses runs 0.64–0.77 over
+  // two years on a sample worth something (552 and 998 buildings), which sits
+  // just above this. Left as it is, with the bracket on the record.
   TIMBER_FRAME: { structureDurationFactor: 0.6, floatBufferPct: 0.08 },
+  // Corroborated twice: conservative against large-panel at 0.444, and inside
+  // the German prefab band above.
   PRECAST_CONCRETE: { structureDurationFactor: 0.65, floatBufferPct: 0.15 },
+  // Volumetric-block comes out at 0.40 on the above-ground leg and 0.333 in
+  // the Soviet table, so this is the conservative end of a well-attested range.
   MODULAR: { structureDurationFactor: 0.5, floatBufferPct: 0.2 },
+  // ASSUMPTION: no source for panel erection rates.
   AAC_PANELS: { structureDurationFactor: 0.75, floatBufferPct: 0.1 },
-  AAC_BLOCKS: { structureDurationFactor: 0.8, floatBufferPct: 0.08 },
+  // AAC blocks here mean an RC frame with AAC infill — see the cycle table
+  // below, which notes the frame "still cures". The structural leg is
+  // therefore the monolithic one; the blockwork is ENVELOPE, not STRUCTURE.
+  AAC_BLOCKS: {
+    structureDurationFactor: NORM_METHOD_FACTOR.MONOLITHIC,
+    floatBufferPct: 0.08,
+  },
+  // ASSUMPTION: a blend, and sourced from nothing.
   HYBRID: { structureDurationFactor: 0.72, floatBufferPct: 0.12 },
 };
 
@@ -64,8 +100,14 @@ export const METHOD_MODIFIERS: Record<ConstructionMethod, MethodModifier> = {
  */
 export const STRUCTURE_CYCLE_DAYS_PER_FLOOR: Record<ConstructionMethod, number> = {
   REINFORCED_CONCRETE: 10, // formwork + rebar + pour + 7-day cure + strike
-  MASONRY_BLOCKWORK: 8,
-  AAC_BLOCKS: 8, // RC frame with AAC infill still cures
+  // Was 8 - faster than the concrete frame, which inverted the norm's own
+  // ordering and survived the METHOD_MODIFIERS correction because the
+  // structure factor only reaches the fallback formulas; the cycle table is
+  // what actually drives a rate-driven schedule. Derived from the norm's
+  // above-ground leg: brick 4.5 months against monolithic 4 over 9 storeys is
+  // 1.125, so 10 x 1.125 = 11.
+  MASONRY_BLOCKWORK: 11,
+  AAC_BLOCKS: 10, // an RC frame with AAC infill cycles as the RC frame it is
   AAC_PANELS: 7,
   HYBRID: 7,
   PRECAST_CONCRETE: 5, // cured off site; erection and stitching only

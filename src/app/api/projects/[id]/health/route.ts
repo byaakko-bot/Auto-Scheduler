@@ -106,6 +106,10 @@ export async function GET(
       lateProcurement,
       hasApprovedBaseline: baselines.length > 0,
       outOfSequence: findOutOfSequence(nodes, actualStarts, actualFinishes),
+      // Lets the technological-break check see what each activity is, not
+      // just how it is linked.
+      phaseByCode: new Map(tasks.map((t) => [t.code, t.phase])),
+      workingDaysPerWeek: project.workingDaysPerWeek,
     });
 
     const nameOf = new Map(tasks.map((t) => [t.code, t.name]));
