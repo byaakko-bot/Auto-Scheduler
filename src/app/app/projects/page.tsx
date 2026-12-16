@@ -1,13 +1,17 @@
 import Link from "next/link";
 import { ArrowRight, Building2, MapPin, PlusCircle } from "lucide-react";
-import { getProjects } from "@/lib/data";
+import { checkDatabase, getProjects } from "@/lib/data";
 import { Badge } from "@/components/ui/Badge";
+import { DatabaseUnreachable } from "@/components/app/DatabaseUnreachable";
 import { titleCase, formatDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProjectsPage() {
   const projects = await getProjects();
+  // Only when the list is empty - see the dashboard for why.
+  const unreachable =
+    projects.length === 0 ? !(await checkDatabase()).reachable : false;
 
   return (
     <div className="mx-auto max-w-6xl px-8 py-8">
@@ -15,8 +19,9 @@ export default async function ProjectsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Projects</h1>
           <p className="text-sm text-slate-500">
-            {projects.length} project{projects.length === 1 ? "" : "s"} in your
-            workspace
+            {unreachable
+              ? "Workspace unavailable"
+              : `${projects.length} project${projects.length === 1 ? "" : "s"} in your workspace`}
           </p>
         </div>
         <Link
@@ -27,7 +32,9 @@ export default async function ProjectsPage() {
         </Link>
       </div>
 
-      {projects.length === 0 ? (
+      {unreachable ? (
+        <DatabaseUnreachable />
+      ) : projects.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white py-20 text-center">
           <Building2 className="mx-auto h-10 w-10 text-slate-300" />
           <h2 className="mt-4 text-lg font-semibold text-slate-900">

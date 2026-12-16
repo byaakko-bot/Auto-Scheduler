@@ -1,23 +1,31 @@
 import Link from "next/link";
 import { ArrowRight, Building2, FolderKanban, ListChecks, ShieldAlert } from "lucide-react";
-import { getProjects } from "@/lib/data";
+import { checkDatabase, getProjects } from "@/lib/data";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
+import { DatabaseUnreachable } from "@/components/app/DatabaseUnreachable";
 import { titleCase } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const projects = await getProjects();
+  // Only when there is nothing to show, so the check costs nothing on the
+  // happy path. Four zeros over a database holding four projects is a worse
+  // answer than admitting the portfolio could not be read.
+  const unreachable =
+    projects.length === 0 ? !(await checkDatabase()).reachable : false;
+
   const totalTasks = projects.reduce((s, p) => s + p._count.tasks, 0);
   const totalRisks = projects.reduce((s, p) => s + p._count.risks, 0);
   const active = projects.filter((p) => p.status === "ACTIVE").length;
 
+  const count = (n: number) => (unreachable ? "—" : n);
   const kpis = [
-    { label: "Projects", value: projects.length, icon: FolderKanban, tone: "text-blue-600 bg-blue-50" },
-    { label: "Active", value: active, icon: Building2, tone: "text-emerald-600 bg-emerald-50" },
-    { label: "Scheduled tasks", value: totalTasks, icon: ListChecks, tone: "text-violet-600 bg-violet-50" },
-    { label: "Open risks", value: totalRisks, icon: ShieldAlert, tone: "text-amber-600 bg-amber-50" },
+    { label: "Projects", value: count(projects.length), icon: FolderKanban, tone: "text-blue-600 bg-blue-50" },
+    { label: "Active", value: count(active), icon: Building2, tone: "text-emerald-600 bg-emerald-50" },
+    { label: "Scheduled tasks", value: count(totalTasks), icon: ListChecks, tone: "text-violet-600 bg-violet-50" },
+    { label: "Open risks", value: count(totalRisks), icon: ShieldAlert, tone: "text-amber-600 bg-amber-50" },
   ];
 
   return (
@@ -42,7 +50,9 @@ export default async function DashboardPage() {
       </div>
 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Recent projects</h2>
-      {projects.length === 0 ? (
+      {unreachable ? (
+        <DatabaseUnreachable />
+      ) : projects.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-slate-500">
             No projects yet.{" "}
