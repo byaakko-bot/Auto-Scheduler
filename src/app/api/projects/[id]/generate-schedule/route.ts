@@ -17,6 +17,17 @@ import type {
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Seconds this route may run for.
+ *
+ * The fit search runs up to FIT_SEARCH_SOLVE_BUDGET full schedule generations
+ * before the transaction opens, and a large network measured 32.6 s. Without
+ * this the route ran on the platform default - 10 s on Hobby, 15 s on Pro - and
+ * returned a 504 with no schedule, deterministically, so retrying could not
+ * help. The solve budget bounds the work; this gives it room to finish.
+ */
+export const maxDuration = 300;
+
 export async function POST(
   req: Request,
   { params }: { params: { id: string } }
