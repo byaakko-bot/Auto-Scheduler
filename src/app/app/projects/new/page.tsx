@@ -145,7 +145,18 @@ export default function NewProjectWizard() {
     if (step === 1) return form.name.length >= 2 && form.code.length >= 2;
     if (step === 2) return form.country.length >= 2 && form.city.length >= 1;
     if (step === 3) return form.totalAreaSqm > 0 && form.numberOfFloors > 0;
-    if (step === 4) return Boolean(form.startDate);
+    // A target before the start is a contradiction, not a tight programme, and
+    // the engine answers it with a schedule that misses by its whole length.
+    // This gated only on the start date being present, so the pair reached the
+    // server unchecked; the schema now refuses it there too.
+    if (step === 4)
+      return (
+        Boolean(form.startDate) &&
+        !(
+          form.targetEndDate &&
+          new Date(form.targetEndDate) <= new Date(form.startDate)
+        )
+      );
     return true;
   };
 
@@ -396,6 +407,13 @@ export default function NewProjectWizard() {
             </Field>
             <Field label="Target completion (optional)" unanswered={unanswered.has("targetEndDate")}>
               <input type="date" className={inputCls} value={form.targetEndDate} onChange={(e) => set("targetEndDate", e.target.value)} />
+              {form.targetEndDate &&
+                form.startDate &&
+                new Date(form.targetEndDate) <= new Date(form.startDate) && (
+                  <p className="mt-1 text-xs text-red-600">
+                    Completion must be after the start date.
+                  </p>
+                )}
             </Field>
             <Field label="Working days / week">
               <select className={inputCls} value={form.workingDaysPerWeek} onChange={(e) => set("workingDaysPerWeek", Number(e.target.value))}>

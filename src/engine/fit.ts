@@ -196,13 +196,23 @@ export function generateWithinTarget(
   // workface-density penalty whatever, so a high crew count is arithmetic
   // rather than a plan. maxCrews is therefore deliberately low, and the
   // recovery planner's own ceiling of 6 is the nearest precedent.
-  const stages: { winterMeasures: boolean; workingDaysPerWeek: number }[] = [
-    { winterMeasures: false, workingDaysPerWeek: baseWeek },
-    { winterMeasures: true, workingDaysPerWeek: baseWeek },
-  ];
-  if (baseWeek < 7) {
-    stages.push({ winterMeasures: false, workingDaysPerWeek: 7 });
-    stages.push({ winterMeasures: true, workingDaysPerWeek: 7 });
+  //
+  // Winter measures are only a lever where the planner has left the choice
+  // open. inputs.winterMeasures is tri-state: undefined means nobody has said
+  // and the search may take them; true means always; false means the planner
+  // will not work the cold and the search must not quietly do it anyway - the
+  // settings form offers exactly that option, and overriding it would make the
+  // schedule a plan for a site nobody agreed to run.
+  const coldChoices =
+    inputs.winterMeasures === undefined
+      ? [false, true]
+      : [inputs.winterMeasures];
+
+  const stages: { winterMeasures: boolean; workingDaysPerWeek: number }[] = [];
+  for (const workingDaysPerWeek of baseWeek < 7 ? [baseWeek, 7] : [baseWeek]) {
+    for (const winterMeasures of coldChoices) {
+      stages.push({ winterMeasures, workingDaysPerWeek });
+    }
   }
 
   const attempts: FitAttempt[] = [];

@@ -194,3 +194,41 @@ describe("the account holds for a network full of overlaps", () => {
     }
   });
 });
+
+describe("an explicit choice about the cold is respected", () => {
+  // The settings form offers "Never, let the cold slow the work". The search
+  // overrode it: every stage set winterMeasures from its own escalation plan,
+  // so a planner who had said no got a schedule built on heating anyway.
+  it("never takes winter measures when the planner has said no", () => {
+    const r = generateWithinTarget(
+      astanaWinterJob({
+        winterMeasures: false,
+        targetEndDate: new Date("2027-03-03"),
+      }),
+      { maxCrews: 4 }
+    );
+    expect(r.attempts.every((a) => !a.levers.winterMeasures)).toBe(true);
+    expect(r.levers.winterMeasures).toBe(false);
+  });
+
+  it("always takes them when the planner has said to", () => {
+    const r = generateWithinTarget(
+      astanaWinterJob({
+        winterMeasures: true,
+        targetEndDate: new Date("2027-03-03"),
+      }),
+      { maxCrews: 4 }
+    );
+    expect(r.attempts.every((a) => a.levers.winterMeasures)).toBe(true);
+    expect(r.levers.winterMeasures).toBe(true);
+  });
+
+  it("decides for itself when nobody has said", () => {
+    const r = generateWithinTarget(
+      astanaWinterJob({ targetEndDate: new Date("2027-03-03") }),
+      { maxCrews: 4 }
+    );
+    expect(r.attempts.some((a) => a.levers.winterMeasures)).toBe(true);
+    expect(r.attempts.some((a) => !a.levers.winterMeasures)).toBe(true);
+  });
+});

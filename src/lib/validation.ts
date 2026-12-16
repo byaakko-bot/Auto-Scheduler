@@ -40,85 +40,125 @@ export const CONSTRUCTION_METHOD_VALUES = [
  */
 export const productivityOverridesSchema = z
   .record(z.string(), z.number().positive())
-  .refine((map) => unknownRateCodes(map).length === 0, (map) => ({
-    message: `Unknown productivity rate code(s): ${unknownRateCodes(map).join(", ")}`,
-  }));
+  .refine(
+    (map) => unknownRateCodes(map).length === 0,
+    (map) => ({
+      message: `Unknown productivity rate code(s): ${unknownRateCodes(map).join(", ")}`,
+    }),
+  );
 
-export const createProjectSchema = z.object({
-  name: z.string().min(2),
-  code: z.string().min(2),
-  clientName: z.string().optional().nullable(),
-  description: z.string().optional().nullable(),
-  country: z.string().min(2),
-  city: z.string().min(1),
-  address: z.string().optional().nullable(),
-  buildingType: z.enum(BUILDING_TYPE_VALUES),
-  constructionMethod: z.enum(CONSTRUCTION_METHOD_VALUES),
-  totalAreaSqm: z.number().positive(),
-  numberOfFloors: z.number().int().positive(),
-  numberOfUnits: z.number().int().nonnegative().optional().nullable(),
-  numberOfBasements: z.number().int().nonnegative().default(0),
-  numberOfBuildings: z.number().int().positive().default(1),
-  // Nullable, not merely optional: null is the "Automatic" setting, meaning
-  // nobody has said and the engine decides from the building's shape. With
-  // .optional() alone a JSON null fails validation and the setting cannot be
-  // saved at all.
-  perLocation: z.boolean().optional().nullable(),
-  moduleCount: z.number().int().positive().optional().nullable(),
-  startDate: z.string(),
-  targetEndDate: z.string().optional().nullable(),
-  workingDaysPerWeek: z.number().int().min(1).max(7).default(5),
-  workingHoursPerDay: z.number().int().min(1).max(24).default(8),
-  currency: z.string().default("USD"),
-  crewSize: z.number().int().positive().default(20),
-  crewsPerTrade: z.number().int().positive().default(1),
-  permitWeeks: z.number().int().positive().optional().nullable(),
-  productivityOverrides: productivityOverridesSchema.optional(),
-});
+/**
+ * A completion date must come after the start date.
+ *
+ * Not a tight programme - a contradiction. The engine answers one by producing
+ * a schedule that misses the target by its own entire length, and the create
+ * wizard gated only on startDate being PRESENT, so the pair was never compared
+ * anywhere before the work was planned.
+ *
+ * On update the check only applies when both halves arrive together: a planner
+ * moving one of them is compared against the stored value by the route, not
+ * against a field that is not in the request.
+ */
+function targetAfterStart(
+  value: { startDate?: string | null; targetEndDate?: string | null },
+  ctx: z.RefinementCtx,
+) {
+  if (!value.startDate || !value.targetEndDate) return;
+  const start = new Date(value.startDate).getTime();
+  const target = new Date(value.targetEndDate).getTime();
+  if (Number.isNaN(start) || Number.isNaN(target)) return;
+  if (target <= start) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["targetEndDate"],
+      message: "Target completion must be after the start date.",
+    });
+  }
+}
+
+export const createProjectSchema = z
+  .object({
+    name: z.string().min(2),
+    code: z.string().min(2),
+    clientName: z.string().optional().nullable(),
+    description: z.string().optional().nullable(),
+    country: z.string().min(2),
+    city: z.string().min(1),
+    address: z.string().optional().nullable(),
+    buildingType: z.enum(BUILDING_TYPE_VALUES),
+    constructionMethod: z.enum(CONSTRUCTION_METHOD_VALUES),
+    totalAreaSqm: z.number().positive(),
+    numberOfFloors: z.number().int().positive(),
+    numberOfUnits: z.number().int().nonnegative().optional().nullable(),
+    numberOfBasements: z.number().int().nonnegative().default(0),
+    numberOfBuildings: z.number().int().positive().default(1),
+    // Nullable, not merely optional: null is the "Automatic" setting, meaning
+    // nobody has said and the engine decides from the building's shape. With
+    // .optional() alone a JSON null fails validation and the setting cannot be
+    // saved at all.
+    perLocation: z.boolean().optional().nullable(),
+    // Tri-state like perLocation - null is "let the fit search decide".
+    winterMeasures: z.boolean().optional().nullable(),
+    moduleCount: z.number().int().positive().optional().nullable(),
+    startDate: z.string(),
+    targetEndDate: z.string().optional().nullable(),
+    workingDaysPerWeek: z.number().int().min(1).max(7).default(5),
+    workingHoursPerDay: z.number().int().min(1).max(24).default(8),
+    currency: z.string().default("USD"),
+    crewSize: z.number().int().positive().default(20),
+    crewsPerTrade: z.number().int().positive().default(1),
+    permitWeeks: z.number().int().positive().optional().nullable(),
+    productivityOverrides: productivityOverridesSchema.optional(),
+  })
+  .superRefine(targetAfterStart);
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 
 // Everything a planner may change after creation. Deliberately includes the
 // fields that drive the schedule — area, floors, method, dates, calendar —
 // because those are exactly the ones that turn out to be wrong first.
-export const updateProjectSchema = z.object({
-  name: z.string().min(2).optional(),
-  clientName: z.string().optional().nullable(),
-  description: z.string().optional().nullable(),
-  country: z.string().min(2).optional(),
-  city: z.string().min(1).optional(),
-  address: z.string().optional().nullable(),
-  buildingType: z.enum(BUILDING_TYPE_VALUES).optional(),
-  constructionMethod: z.enum(CONSTRUCTION_METHOD_VALUES).optional(),
-  totalAreaSqm: z.number().positive().optional(),
-  numberOfFloors: z.number().int().positive().optional(),
-  numberOfUnits: z.number().int().nonnegative().optional().nullable(),
-  numberOfBasements: z.number().int().nonnegative().optional(),
-  numberOfBuildings: z.number().int().positive().optional(),
-  // Nullable, not merely optional: null is the "Automatic" setting, meaning
-  // nobody has said and the engine decides from the building's shape. With
-  // .optional() alone a JSON null fails validation and the setting cannot be
-  // saved at all.
-  perLocation: z.boolean().optional().nullable(),
-  moduleCount: z.number().int().positive().optional().nullable(),
-  // Resourcing, persisted so a regenerated schedule comes back the same.
-  crewSize: z.number().int().positive().optional(),
-  crewsPerTrade: z.number().int().positive().optional(),
-  permitWeeks: z.number().int().positive().optional().nullable(),
-  productivityOverrides: productivityOverridesSchema.optional(),
-  startDate: z.string().optional(),
-  targetEndDate: z.string().optional().nullable(),
-  workingDaysPerWeek: z.number().int().min(1).max(7).optional(),
-  workingHoursPerDay: z.number().int().min(1).max(24).optional(),
-  currency: z.string().optional(),
-  status: z.string().optional(),
-  nearCriticalThresholdDays: z.number().int().nonnegative().optional(),
-  watchThresholdDays: z.number().int().nonnegative().optional(),
-  // Work already finished before the programme starts.
-  designComplete: z.boolean().optional(),
-  permitsObtained: z.boolean().optional(),
-  procurementPlaced: z.boolean().optional(),
-});
+export const updateProjectSchema = z
+  .object({
+    name: z.string().min(2).optional(),
+    clientName: z.string().optional().nullable(),
+    description: z.string().optional().nullable(),
+    country: z.string().min(2).optional(),
+    city: z.string().min(1).optional(),
+    address: z.string().optional().nullable(),
+    buildingType: z.enum(BUILDING_TYPE_VALUES).optional(),
+    constructionMethod: z.enum(CONSTRUCTION_METHOD_VALUES).optional(),
+    totalAreaSqm: z.number().positive().optional(),
+    numberOfFloors: z.number().int().positive().optional(),
+    numberOfUnits: z.number().int().nonnegative().optional().nullable(),
+    numberOfBasements: z.number().int().nonnegative().optional(),
+    numberOfBuildings: z.number().int().positive().optional(),
+    // Nullable, not merely optional: null is the "Automatic" setting, meaning
+    // nobody has said and the engine decides from the building's shape. With
+    // .optional() alone a JSON null fails validation and the setting cannot be
+    // saved at all.
+    perLocation: z.boolean().optional().nullable(),
+    // Tri-state like perLocation - null is "let the fit search decide".
+    winterMeasures: z.boolean().optional().nullable(),
+    moduleCount: z.number().int().positive().optional().nullable(),
+    // Resourcing, persisted so a regenerated schedule comes back the same.
+    crewSize: z.number().int().positive().optional(),
+    crewsPerTrade: z.number().int().positive().optional(),
+    permitWeeks: z.number().int().positive().optional().nullable(),
+    productivityOverrides: productivityOverridesSchema.optional(),
+    startDate: z.string().optional(),
+    targetEndDate: z.string().optional().nullable(),
+    workingDaysPerWeek: z.number().int().min(1).max(7).optional(),
+    workingHoursPerDay: z.number().int().min(1).max(24).optional(),
+    currency: z.string().optional(),
+    status: z.string().optional(),
+    nearCriticalThresholdDays: z.number().int().nonnegative().optional(),
+    watchThresholdDays: z.number().int().nonnegative().optional(),
+    // Work already finished before the programme starts.
+    designComplete: z.boolean().optional(),
+    permitsObtained: z.boolean().optional(),
+    procurementPlaced: z.boolean().optional(),
+  })
+  .superRefine(targetAfterStart);
 
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 
@@ -157,6 +197,6 @@ export const raciUpdateSchema = z.object({
       raciRole: z
         .enum(["RESPONSIBLE", "ACCOUNTABLE", "CONSULTED", "INFORMED"])
         .nullable(),
-    })
+    }),
   ),
 });

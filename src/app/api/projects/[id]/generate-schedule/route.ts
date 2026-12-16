@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/prisma";
 import { ensureProjectParties, fail, handleError, ok } from "@/lib/api";
 import { CircularDependencyError, ScheduleEngine } from "@/engine";
@@ -124,6 +125,12 @@ export async function POST(
       // null (nobody has said) has to reach the engine as undefined, or the
       // engine reads it as an explicit "no" and the default never fires.
       perLocation: body.perLocation ?? project.perLocation ?? undefined,
+      // Same tri-state as perLocation: null means nobody has said, and the fit
+      // search is free to turn winter working on if that is what holds the
+      // date. An explicit false means the planner will not work the cold, and
+      // the search must respect it.
+      winterMeasures:
+        body.winterMeasures ?? project.winterMeasures ?? undefined,
       // Modular only. Null means not stated, and the takeoff says so rather
       // than hiding behind a number nobody chose.
       moduleCount: body.moduleCount ?? project.moduleCount ?? undefined,
@@ -280,7 +287,37 @@ export async function POST(
 
       db.project.update({
         where: { id: project.id },
-        data: { status: "ACTIVE" },
+        data: {
+          status: "ACTIVE",
+          // Written beside the planner's stated crews/measures/week, never
+          // over them: those are the question the search was asked, this is
+          // its answer. Before this the whole fit was computed and discarded,
+          // so the settings form showed "Crews per trade: 1" above an
+          // eight-crew schedule and nothing said whether the date was met.
+          // Written out field by field rather than spread: Prisma's Json
+          // input needs an index signature, which a named interface does not
+          // carry, and a double cast through unknown would silence the check
+          // that keeps this shape plain data.
+          fitSummary: fit
+            ? {
+                achieved: fit.achieved,
+                levers: {
+                  crews: fit.levers.crews,
+                  winterMeasures: fit.levers.winterMeasures,
+                  workingDaysPerWeek: fit.levers.workingDaysPerWeek,
+                },
+                overrunWorkingDays: fit.overrunWorkingDays,
+                overrunCalendarDays: fit.overrunCalendarDays,
+                criticalPathComposition: fit.criticalPathComposition.map(
+                  (c) => ({ reason: String(c.reason), days: c.days })
+                ),
+                explanation: fit.explanation,
+                targetEndDate: project.targetEndDate?.toISOString() ?? null,
+                forecastEndDate: schedule.projectEndDate.toISOString(),
+                computedAt: new Date().toISOString(),
+              }
+            : Prisma.DbNull,
+        },
       }),
     ]);
 
@@ -301,7 +338,11 @@ export async function POST(
             requested: true,
             achieved: fit.achieved,
             crewsRequired: fit.crews,
+            levers: fit.levers,
             residualGapDays: fit.residualGapDays,
+            overrunWorkingDays: fit.overrunWorkingDays,
+            overrunCalendarDays: fit.overrunCalendarDays,
+            criticalPathComposition: fit.criticalPathComposition,
             crewsSearchedUpTo: fit.maxCrewsSearched,
             attempts: fit.attempts,
             explanation: fit.explanation,

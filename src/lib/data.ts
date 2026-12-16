@@ -54,9 +54,16 @@ export async function getProjectScheduleData(projectId: string) {
           successor: { select: { code: true } },
         },
       });
-      return { tasks, deps };
+      // The fit verdict is read alongside the tasks it describes, so the page
+      // can say whether the target date is held rather than leaving the reader
+      // to compare two dates themselves.
+      const project = await db.project.findUnique({
+        where: { id: projectId },
+        select: { fitSummary: true, targetEndDate: true },
+      });
+      return { tasks, deps, fit: project?.fitSummary ?? null };
     },
-    { tasks: [], deps: [] }
+    { tasks: [], deps: [], fit: null }
   );
 }
 

@@ -26,6 +26,7 @@ export interface ProjectSettings {
   numberOfBasements: number;
   numberOfBuildings: number;
   perLocation: boolean | null;
+  winterMeasures: boolean | null;
   moduleCount: number;
   crewSize: number;
   crewsPerTrade: number;
@@ -103,6 +104,7 @@ export function ProjectSettingsForm({
           numberOfBasements: Number(form.numberOfBasements),
           numberOfBuildings: Number(form.numberOfBuildings) || 1,
           perLocation: form.perLocation,
+          winterMeasures: form.winterMeasures,
           moduleCount: Number(form.moduleCount) || null,
           crewSize: Number(form.crewSize) || 1,
           crewsPerTrade: Number(form.crewsPerTrade) || 1,
@@ -327,6 +329,49 @@ export function ProjectSettingsForm({
               </p>
             </div>
           )}
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Cold-weather working</label>
+            <select
+              className={inputCls}
+              value={
+                form.winterMeasures === null
+                  ? "auto"
+                  : form.winterMeasures
+                    ? "on"
+                    : "off"
+              }
+              onChange={(e) =>
+                set(
+                  "winterMeasures",
+                  e.target.value === "auto" ? null : e.target.value === "on"
+                )
+              }
+            >
+              <option value="auto">
+                Automatic — take them if the date needs them
+              </option>
+              <option value="on">Always, heat and hoard through the cold</option>
+              <option value="off">Never, let the cold slow the work</option>
+            </select>
+            <p className="mt-1 text-xs leading-snug text-slate-500">
+              Nothing here is impossible in winter — it costs more. Heated,
+              hoarded enclosures hold concrete at +15 °C so it gains strength at
+              the rate the published cure periods assume, instead of stretching
+              with the month&apos;s mean air temperature.
+              <span className="mt-1 block">
+                On an Astana winter start this is worth about 90 working days on
+                the critical path of a five-storey block. The protection work
+                itself is still charged.
+              </span>
+              <span className="mt-1 block">
+                <strong>The cost is not modelled.</strong> Fuel, heaters,
+                hoarding, plant hire and the extra gang are absent from this
+                engine, so a schedule that holds its date with winter measures
+                does not tell you the bill for holding it. Price them
+                separately.
+              </span>
+            </p>
+          </div>
           {form.constructionMethod === "MODULAR" && (
             <div>
               <label className={labelCls}>Volumetric modules</label>
