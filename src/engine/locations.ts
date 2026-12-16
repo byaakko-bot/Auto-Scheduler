@@ -277,7 +277,8 @@ export function expandForLocations(
 
   const isProjectLevel = (t: TaskTemplate) =>
     PROJECT_LEVEL_PHASES.has(t.phase) ||
-    (plan.kind === "FLOOR" && STACK_WIDE_PHASES.has(t.phase));
+    (plan.kind === "FLOOR" &&
+      (STACK_WIDE_PHASES.has(t.phase) || t.stackWide === true));
   const levelByCode = new Map(template.map((t) => [t.code, isProjectLevel(t)]));
 
   const out: TaskTemplate[] = [];

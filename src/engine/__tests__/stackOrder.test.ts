@@ -42,7 +42,10 @@ describe("a stack is built from the bottom up", () => {
   // out of order.
   it("never starts a storey before the one below it finishes", () => {
     const s = generateSchedule(stack());
-    for (const base of ["ST1", "ST2"]) {
+    // ST1 only. ST2 used to be checked here too, on the assumption that a
+    // nine-storey block has nine of them - it is the single roof slab, and
+    // replicating it was a bug of its own (see roofAndRatchet.test.ts).
+    for (const base of ["ST1"]) {
       const f = floorsOf(s.tasks, base);
       expect(f.length, base).toBe(9);
       for (let i = 1; i < f.length; i++) {

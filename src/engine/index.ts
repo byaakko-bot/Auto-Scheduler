@@ -182,12 +182,10 @@ export class ScheduleEngine {
       durationDays: number;
     }[],
     result: { nodes: { taskId: string; es: number; ef: number }[] },
-    templateName: string,
-    into: Map<string, WeatherAllowance> = new Map()
-  ): Map<string, WeatherAllowance> & { grew: boolean } {
+    templateName: string
+  ): Map<string, WeatherAllowance> {
     const climate = this.inputs.climate;
-    const out = into as Map<string, WeatherAllowance> & { grew: boolean };
-    out.grew = false;
+    const out = new Map<string, WeatherAllowance>();
     if (!climate) return out;
 
     // A frame that is bolted or craned together is not waiting for anything
@@ -241,11 +239,14 @@ export class ScheduleEngine {
         coldPenaltyDays(means, response, task.durationDays)
       );
 
-      const existing = out.get(task.code);
-      const previousDays = existing?.days ?? 0;
-      const previousDefer = existing?.deferTo ?? 0;
-      // Allowances only ever grow, which is what makes the iteration settle.
-      const days = Math.max(penalty, previousDays);
+      // Charged from where this activity ACTUALLY sits in this pass, with no
+      // floor under it from earlier passes. Allowances used to only ever grow,
+      // because growing-only is what made the iteration settle - but an
+      // allowance is a claim about the months the activity spans, and an
+      // activity seeded in a winter pass and pushed out to July by later
+      // passes kept its winter charge. Summer work carried a winter penalty.
+      // Settling is now handled by the caller, which detects a repeat instead.
+      const days = penalty;
       // Only a trade with a stop temperature can defer at all. Without this
       // the field was written for every activity whose ES was past day zero,
       // because deferTo fell back to node.es, and the basis then told a
@@ -254,11 +255,9 @@ export class ScheduleEngine {
       // in the weather summary - ten tasks reported where four trades carry a
       // stop temperature at all.
       const canDefer = response.stopBelowC !== null;
-      const deferTo = canDefer
-        ? Math.max(startOffset, previousDefer)
-        : previousDefer;
+      const deferTo = canDefer ? startOffset : 0;
 
-      if (days > previousDays || deferTo > previousDefer) {
+      if (days > 0 || deferTo > 0) {
         const stopped =
           response.stopBelowC !== null
             ? `stops below ${response.stopBelowC} °C in ${climate.name} ` +
@@ -294,9 +293,8 @@ export class ScheduleEngine {
           days,
           why,
           // Only a real deferral is recorded - see canDefer above.
-          deferTo: canDefer && deferTo > 0 ? deferTo : existing?.deferTo,
+          deferTo: canDefer && deferTo > 0 ? deferTo : undefined,
         });
-        out.grew = true;
       }
     }
 
@@ -392,27 +390,96 @@ export class ScheduleEngine {
     // Weather has to be applied after the dates are known, because what a
     // trade loses to winter depends on when it is scheduled — and extending
     // it moves the work later, which can expose it to more winter. So this
-    // iterates. Allowances only ever grow, so it settles rather than
-    // oscillating, and it is capped regardless.
-    const weather = this.weatherAllowances(withDurations, result, templateName);
-    if (weather.size > 0) {
-      for (let pass = 0; pass < MAX_WEATHER_PASSES; pass++) {
-        const adjusted = nodes.map((n) => {
-          const allowance = weather.get(n.taskId);
-          return {
-            ...n,
-            durationDays: n.durationDays + (allowance?.days ?? 0),
-            // The deferral is a real start constraint, so the solver carries
-            // it through to every successor and the float either side is
-            // computed against it. Stretching the activity instead would have
-            // left its predecessors looking as though they had slack.
-            constraint: mergedConstraint(n.constraint, allowance?.deferTo),
-          };
-        });
-        result = solveOnce(adjusted);
-        const next = this.weatherAllowances(withDurations, result, templateName, weather);
-        if (!next.grew) break;
+    // iterates.
+    //
+    // Settling used to be bought by letting allowances only ever grow, which
+    // terminates but lies: an activity seeded in a winter pass and pushed out
+    // to July kept its winter charge. Each pass now recharges from where the
+    // work actually sits, and settling comes from recognising a state already
+    // seen.
+    //
+    // Two outcomes end the loop. A pass that reproduces the previous state has
+    // converged. A pass that reproduces an OLDER state is a cycle - a charge
+    // pushes work out of the cold, which releases the charge, which pulls it
+    // back - and the cycle is resolved by taking each activity's HEAVIEST
+    // charge across the states the system actually alternates between: if
+    // releasing an allowance pulls the work back into the cold, the work is in
+    // the cold and the allowance is real.
+    //
+    // Across the cycle's own members, not across every state seen. The seed
+    // state is computed before any weather is applied, so every activity still
+    // sits at its earliest possible date and as much of the job as will ever
+    // be is in winter. It is therefore always the heaviest state, and taking
+    // the heaviest overall just reinstated it - which is the ratchet again,
+    // wearing a different hat. Measured on a five-storey Astana block: the
+    // frame settled at a zero charge from the second pass onward, and the
+    // seed's winter charge was resurrected onto floors that finish in July.
+    //
+    // However the loop ends, the schedule is solved once more against the
+    // allowances that are kept, so the dates shown were produced by the
+    // allowances shown.
+    const stateOf = (m: Map<string, WeatherAllowance>) =>
+      JSON.stringify(
+        [...m.entries()]
+          .map(([code, a]) => [code, a.days, a.deferTo ?? 0])
+          .sort((x, y) => String(x[0]).localeCompare(String(y[0])))
+      );
+    const heaviestPerActivity = (
+      states: Map<string, WeatherAllowance>[]
+    ): Map<string, WeatherAllowance> => {
+      const out = new Map<string, WeatherAllowance>();
+      for (const state of states) {
+        for (const [code, a] of state) {
+          const held = out.get(code);
+          if (!held || a.days > held.days) out.set(code, a);
+        }
       }
+      return out;
+    };
+    const applyTo = (allowances: Map<string, WeatherAllowance>) =>
+      nodes.map((n) => {
+        const allowance = allowances.get(n.taskId);
+        return {
+          ...n,
+          durationDays: n.durationDays + (allowance?.days ?? 0),
+          // The deferral is a real start constraint, so the solver carries
+          // it through to every successor and the float either side is
+          // computed against it. Stretching the activity instead would have
+          // left its predecessors looking as though they had slack.
+          constraint: mergedConstraint(n.constraint, allowance?.deferTo),
+        };
+      });
+
+    let weather = this.weatherAllowances(withDurations, result, templateName);
+    if (weather.size > 0) {
+      const history: { key: string; map: Map<string, WeatherAllowance> }[] = [
+        { key: stateOf(weather), map: weather },
+      ];
+
+      for (let pass = 0; pass < MAX_WEATHER_PASSES; pass++) {
+        result = solveOnce(applyTo(weather));
+        const next = this.weatherAllowances(
+          withDurations,
+          result,
+          templateName
+        );
+        const key = stateOf(next);
+        if (key === history[history.length - 1].key) break; // converged
+
+        const first = history.findIndex((h) => h.key === key);
+        if (first !== -1) {
+          weather = heaviestPerActivity(
+            history.slice(first).map((h) => h.map)
+          );
+          break;
+        }
+        history.push({ key, map: next });
+        weather = next;
+      }
+
+      // The allowances that survived may not be the ones the last solve ran
+      // on, so the dates are brought back into step with them.
+      result = solveOnce(applyTo(weather));
       // The allowance is deliberately NOT added to durationDays. The work
       // content is still twenty days of pouring; it is spread across a
       // five-month shutdown. Folding the two together would report an

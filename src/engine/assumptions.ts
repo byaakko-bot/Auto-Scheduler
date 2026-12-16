@@ -439,4 +439,18 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     why: "The norm keys institutional objects on capacity and building VOLUME in thousands of cubic metres. This engine holds only floor area, so the published volumes are divided by an assumed 4 m storey height to get area thresholds. The three bands and their month counts are sourced; the storey height is not, and a single-storey sports hall or a lab with deep services would sit in the wrong band.",
     status: ASSUMPTION_STATUS,
   },
+
+  {
+    code: "PARTITIONS_FOLLOW_THEIR_OWN_FLOOR",
+    text:
+      "Internal partitions on a floor follow that floor's own frame (PA1 <- " +
+      "ST1), not the roof slab. The template had PA1 <- ST2, which was the " +
+      "building-wide wait that made finishing serialise behind top-out; it " +
+      "survived the per-location change only because ST2 was itself being " +
+      "replicated per floor, so the two errors cancelled. ASSUMPTION - to be " +
+      "validated: partitions on floor N arguably need the slab ABOVE them, " +
+      "which is cast with floor N+1's frame, so this is one floor optimistic. " +
+      "EN1 and MEP1 already hang off ST1 with SS lags of 10 and 15 days, and " +
+      "no source was found for a partitions lag.",
+  },
 ];

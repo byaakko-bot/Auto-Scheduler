@@ -80,6 +80,19 @@ export interface TaskTemplate {
   code: string;
   name: string;
   phase: string;
+  /**
+   * One per building, never one per storey, when the stack is scheduled floor
+   * by floor. STACK_WIDE_PHASES covers whole phases; this covers the
+   * activities inside a per-floor phase that a building only has once - the
+   * roof slab sits in STRUCTURE, and a building tops out and becomes
+   * watertight once however many storeys it has.
+   *
+   * Declared per template on purpose: the same code means different things in
+   * different networks. ST2 is the single roof slab in the concrete networks
+   * and per-floor "Secondary Steel & Bracing" in the steel one, so inferring
+   * this from the code would be wrong in one of them.
+   */
+  stackWide?: boolean;
   durationFormula: DurationFormula;
   defaultDays?: number;
   minDays?: number;
