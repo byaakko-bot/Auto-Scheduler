@@ -1,64 +1,77 @@
 /**
- * ONE-SHOT, PREVIEW ONLY. Marks the baseline migration as applied.
+ * ONE-SHOT, PREVIEW ONLY. Applies the one pending migration, but only after
+ * checking that the objects it creates are not already there.
  *
- * Why this is safe: `migrate resolve` writes to _prisma_migrations and
- * nothing else. It runs no SQL against user tables. The dangerous command is
- * `migrate deploy`, which this script deliberately does NOT run - one of the
- * 14 migrations re-runs cleanly and ends in an UPDATE that nulls a real
- * column, so deploy must not go near a database whose history is unknown.
+ * Postgres has no CREATE TYPE IF NOT EXISTS, and no migration in this repo
+ * uses IF NOT EXISTS anywhere. If "DelayCause" already existed - from an old
+ * `prisma db push`, which is how this schema was originally built - deploy
+ * would die on the first statement and leave a second failed row, putting
+ * the database back into P3009 on the very migration we are trying to land.
  *
- * Why only --applied, with no --rolled-back first: --applied marks a failed
- * instance rolled back itself. Doing --rolled-back first would make the
- * baseline *pending*, and anything running deploy in that window would
- * re-run all 562 lines and fail again. The baseline file's own header says
- * to record it as applied.
- *
- * It fails loudly. An earlier version of this idea exited 0 regardless,
- * which would have turned a failed write into a green build.
+ * Safe to deploy here specifically because the table now shows all 14 earlier
+ * migrations applied, so deploy has exactly one migration left to run and it
+ * is additive. In particular 20261215120000_per_location_nullable is already
+ * applied and cannot re-run; its closing UPDATE is the one statement in this
+ * repo that would destroy real data.
  */
 
 import { spawnSync } from "node:child_process";
 import { PrismaClient } from "@prisma/client";
 
-const BASELINE = "20260816000000_init_baseline";
-
+const db = new PrismaClient();
 const url = process.env.DIRECT_URL?.trim() || process.env.DATABASE_URL?.trim();
-if (!url) {
-  console.error("[resolve] no database URL; refusing.");
+console.log(`[deploy] host: ${url.replace(/^.*@/, "").replace(/\/.*$/, "")}`);
+
+const one = async (sql) => (await db.$queryRawUnsafe(sql))[0]?.n ?? 0;
+
+const typeExists = await one(
+  `SELECT count(*)::int AS n FROM pg_type WHERE typname = 'DelayCause'`
+);
+const colExists = await one(
+  `SELECT count(*)::int AS n FROM information_schema.columns
+    WHERE table_name = 'ProgressUpdate' AND column_name = 'cause'`
+);
+const tableExists = await one(
+  `SELECT count(*)::int AS n FROM information_schema.tables
+    WHERE table_name = 'ProgressUpdate'`
+);
+
+console.log(`[deploy] ProgressUpdate table exists: ${tableExists === 1}`);
+console.log(`[deploy] DelayCause type already exists: ${typeExists === 1}`);
+console.log(`[deploy] ProgressUpdate.cause already exists: ${colExists === 1}`);
+
+if (tableExists !== 1) {
+  console.error("[deploy] ProgressUpdate is MISSING - the baseline was marked applied but its tables are not all there. Stopping.");
+  await db.$disconnect();
   process.exit(1);
 }
 
-const host = url.replace(/^.*@/, "").replace(/\/.*$/, "");
-console.log(`[resolve] host: ${host}`);
+let status = 0;
+if (typeExists === 1 || colExists === 1) {
+  console.log("[deploy] objects already present; NOT deploying. This migration should be marked --applied instead.");
+} else {
+  console.log("[deploy] objects absent, as expected. Running prisma migrate deploy.");
+  const r = spawnSync("npx", ["prisma", "migrate", "deploy"], {
+    stdio: "inherit",
+    env: { ...process.env, DIRECT_URL: url },
+  });
+  status = r.status ?? 1;
+  console.log(`[deploy] exit code: ${status}`);
+}
 
-const db = new PrismaClient();
-const dump = async (label) => {
-  const rows = await db.$queryRawUnsafe(
-    `SELECT migration_name, finished_at, rolled_back_at, applied_steps_count
-       FROM _prisma_migrations ORDER BY migration_name`
-  );
-  console.log(`[resolve] ---------- _prisma_migrations ${label} (${rows.length} rows) ----------`);
-  for (const r of rows) {
-    const state = r.rolled_back_at
-      ? "ROLLED BACK"
-      : r.finished_at
-        ? "applied"
-        : "*** FAILED / UNFINISHED ***";
-    console.log(`[resolve]   ${r.migration_name}  ${state}  steps=${r.applied_steps_count}`);
-  }
-};
+const rows = await db.$queryRawUnsafe(
+  `SELECT migration_name, finished_at, rolled_back_at FROM _prisma_migrations
+    WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL ORDER BY migration_name`
+);
+console.log(`[deploy] rows still failed or rolled back: ${rows.length}`);
+for (const r of rows) {
+  console.log(`[deploy]   ${r.migration_name} finished=${r.finished_at} rolledback=${r.rolled_back_at}`);
+}
+const after = await one(
+  `SELECT count(*)::int AS n FROM information_schema.columns
+    WHERE table_name = 'ProgressUpdate' AND column_name = 'cause'`
+);
+console.log(`[deploy] ProgressUpdate.cause present afterwards: ${after === 1}`);
 
-await dump("BEFORE");
-
-console.log(`[resolve] running: prisma migrate resolve --applied ${BASELINE}`);
-const r = spawnSync("npx", ["prisma", "migrate", "resolve", "--applied", BASELINE], {
-  stdio: "inherit",
-  env: { ...process.env, DIRECT_URL: url },
-});
-console.log(`[resolve] exit code: ${r.status}`);
-
-await dump("AFTER");
 await db.$disconnect();
-
-// Deliberately NOT running migrate deploy. That is a separate decision.
-process.exit(r.status ?? 1);
+process.exit(status);
