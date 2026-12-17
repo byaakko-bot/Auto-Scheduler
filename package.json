@@ -2,10 +2,10 @@
   "name": "buildora",
   "version": "1.0.0",
   "private": true,
-  "description": "Buildora — rules-based construction schedule platform (MVP)",
+  "description": "Buildora \u2014 rules-based construction schedule platform (MVP)",
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "node scripts/db-audit.mjs && prisma generate && next build",
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "next lint",
