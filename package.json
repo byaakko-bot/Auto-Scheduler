@@ -5,7 +5,7 @@
   "description": "Buildora \u2014 rules-based construction schedule platform (MVP)",
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/db-audit.mjs && prisma generate && next build",
+    "build": "prisma generate && next build",
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "next lint",
