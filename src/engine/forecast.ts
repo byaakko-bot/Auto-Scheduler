@@ -88,12 +88,25 @@ export function reforecast(input: ForecastInput): ForecastResult {
 
     if (u?.actualFinishDate) {
       // Complete: the activity happened, so its dates are facts.
+      //
+      // Both offsets are inclusive: a stored end date is the last working day
+      // worked, not the day after it (cpmSolver sets ef = es + durationDays,
+      // and persistablePatch writes back ef - 1). An activity that started and
+      // finished on the same day therefore took one day, so the span is
+      // finish - start + 1. Subtracting alone reported every completed
+      // activity a working day short and pulled its finish a day early.
+      const finishOffset = offsetOf(u.actualFinishDate);
       const startOffset = u.actualStartDate
         ? offsetOf(u.actualStartDate)
-        : Math.max(offsetOf(u.actualFinishDate) - node.durationDays, 0);
-      const finishOffset = offsetOf(u.actualFinishDate);
+        : Math.max(finishOffset - node.durationDays + 1, 0);
 
-      node.durationDays = Math.max(finishOffset - startOffset, 0);
+      // A milestone is an instant, not a day's work, so it keeps its zero
+      // duration. Anything else occupied at least the day it finished on,
+      // even if the reported dates contradict each other.
+      node.durationDays =
+        node.durationDays === 0
+          ? 0
+          : Math.max(finishOffset - startOffset + 1, 1);
       node.constraint = { type: "MSO", offset: startOffset };
       states.set(node.taskId, "COMPLETE");
       notes.set(

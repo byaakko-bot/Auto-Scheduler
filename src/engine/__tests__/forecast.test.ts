@@ -163,7 +163,12 @@ describe("§25 — progress uses remaining duration, not percent complete", () =
     expect(r.states.get("A")).toBe("COMPLETE");
     const a = r.cpm.nodes.find((n) => n.taskId === "A")!;
     expect(a.es).toBe(0);
-    expect(a.durationDays).toBe(15); // 15 working days to 25 Jan
+    // 4 Jan .. 25 Jan inclusive. 25 Jan is working-day offset 15, and the
+    // crew worked ON it, so the activity occupied 16 working days, not 15.
+    // This assertion previously read 15, counting the finish day as not
+    // worked - which contradicted persistablePatch, where a stored end date
+    // is ef - 1, the last day worked.
+    expect(a.durationDays).toBe(16);
   });
 
   it("will not schedule unstarted work in the past", () => {
