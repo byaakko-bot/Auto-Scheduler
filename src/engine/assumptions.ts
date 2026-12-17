@@ -477,4 +477,11 @@ export const ENGINE_ASSUMPTIONS: EngineAssumption[] = [
     why: "Each attempt is a full schedule generation including the weather convergence loop. On a small five-storey block that is about 37 ms, but it scales with the network and the worst case - an unreachable target, which is the case this feature exists to report on - sweeps every stage to the crew ceiling. Measured at 32.6 s on a large project, past the hosting platform's function limit, which returns a 504 and no schedule at all. This is a TIME budget, not a modelling claim: it does not assert that 32 configurations are enough to find the best programme, only that they are as many as a request may spend. When the crew range is wider than the budget the step widens so the range is still swept, and the ceiling is always tried.",
     status: ASSUMPTION_STATUS,
   },
+  {
+    code: "WEATHER_DEFERRAL_RECOVERED_FROM_STORED_START",
+    value: "the deferral is wherever the stored early start put it",
+    what: "Where a winter-deferred activity may restart when the network is re-solved against live data.",
+    why: "The generator defers a cold-blocked trade with an SNET constraint, but only the span allowance reaches the database - weatherDelayDays. The deferral itself is never stored in constraintType/constraintDate, so a re-solve had nothing to rebuild it from and every deferred trade slid back into the months it cannot work in. The deferral is now recovered by reading the start the plan gave the activity (earlyStartOffset) whenever its durationBasis says it waited for a workable month. That is an inference, not a record: it is exact for a plan that has not been edited since it was generated, and it will be one re-solve stale if a planner has since moved the activity by hand. Storing the constraint at generation time would make it a fact rather than an inference, and is the proper fix.",
+    status: ASSUMPTION_STATUS,
+  },
 ];

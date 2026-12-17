@@ -39,6 +39,12 @@ export async function GET(
         floatDays: t.floatDays,
         color: phaseColor(t.phase),
         status: t.status,
+        actualStartDate: t.actualStartDate,
+        actualEndDate: t.actualEndDate,
+        remainingDurationDays: t.remainingDurationDays,
+        actualQuantity: t.actualQuantity,
+        quantity: t.quantity,
+        quantityUnit: t.quantityUnit,
       })),
       deps.map((d) => ({
         id: d.id,

@@ -16,6 +16,14 @@ export interface GanttTask {
   floatDays: number;
   color: string;
   status?: string;
+  // What the site reported, so a progress form can show what is already
+  // recorded rather than presenting empty fields over existing data.
+  actualStartDate?: string | null;
+  actualEndDate?: string | null;
+  remainingDurationDays?: number | null;
+  actualQuantity?: number | null;
+  quantity?: number | null;
+  quantityUnit?: string | null;
 }
 
 export interface GanttLink {
@@ -48,6 +56,12 @@ interface SerializableTask {
   floatDays: number;
   color?: string;
   status?: string;
+  actualStartDate?: Date | string | null;
+  actualEndDate?: Date | string | null;
+  remainingDurationDays?: number | null;
+  actualQuantity?: number | null;
+  quantity?: number | null;
+  quantityUnit?: string | null;
 }
 
 interface SerializableDependency {
@@ -60,6 +74,10 @@ interface SerializableDependency {
 
 function iso(d: Date | string): string {
   return typeof d === "string" ? d : d.toISOString();
+}
+
+function isoOrNull(d: Date | string | null | undefined): string | null {
+  return d == null ? null : iso(d);
 }
 
 export function serializeGantt(
@@ -83,6 +101,12 @@ export function serializeGantt(
     floatDays: t.floatDays,
     color: t.color ?? "#64748B",
     status: t.status,
+    actualStartDate: isoOrNull(t.actualStartDate),
+    actualEndDate: isoOrNull(t.actualEndDate),
+    remainingDurationDays: t.remainingDurationDays ?? null,
+    actualQuantity: t.actualQuantity ?? null,
+    quantity: t.quantity ?? null,
+    quantityUnit: t.quantityUnit ?? null,
   }));
 
   const links: GanttLink[] = deps

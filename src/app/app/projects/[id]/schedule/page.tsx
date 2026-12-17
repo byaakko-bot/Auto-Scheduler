@@ -8,6 +8,7 @@ import {
   type FitSummary,
 } from "@/components/app/ScheduleFitSummary";
 import ExportButtons from "@/components/app/ExportButtons";
+import SiteReport from "@/components/app/SiteReport";
 import { titleCase } from "@/lib/utils";
 import type { DependencyType } from "@/engine/types";
 
@@ -54,6 +55,12 @@ export default async function SchedulePage({
       floatDays: t.floatDays,
       color: phaseColor(t.phase),
       status: t.status,
+      actualStartDate: t.actualStartDate,
+      actualEndDate: t.actualEndDate,
+      remainingDurationDays: t.remainingDurationDays,
+      actualQuantity: t.actualQuantity,
+      quantity: t.quantity,
+      quantityUnit: t.quantityUnit,
     })),
     deps.map((d) => ({
       id: d.id,
@@ -88,6 +95,7 @@ export default async function SchedulePage({
           <GenerateScheduleButton projectId={params.id} />
         </div>
       </div>
+      <SiteReport projectId={params.id} />
       {fit ? (
         <div className="px-8 pt-4">
           <ScheduleFitSummary

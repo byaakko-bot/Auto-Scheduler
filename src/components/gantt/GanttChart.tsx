@@ -1,10 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Loader2, X } from "lucide-react";
 import type { GanttPayload, GanttTask } from "@/engine/ganttSerializer";
 import { formatDate, formatDateShort } from "@/lib/utils";
-import { Button } from "@/components/ui/Button";
+import TaskProgressPanel from "./TaskProgressPanel";
 
 type Zoom = "day" | "week" | "month";
 const PX_PER_DAY: Record<Zoom, number> = { day: 26, week: 9, month: 3.2 };
@@ -30,8 +29,6 @@ export function GanttChart({
   const [data, setData] = useState<GanttPayload>(payload);
   const [showCriticalOnly, setShowCriticalOnly] = useState(false);
   const [selected, setSelected] = useState<GanttTask | null>(null);
-  const [newEnd, setNewEnd] = useState("");
-  const [busy, setBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const pxPerDay = PX_PER_DAY[zoom];
@@ -111,23 +108,6 @@ export function GanttChart({
     if (res.ok) setData(await res.json());
   }
 
-  async function applyDelay() {
-    if (!selected || !newEnd) return;
-    setBusy(true);
-    try {
-      await fetch(`/api/projects/${projectId}/tasks/${selected.id}/delay`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ newEndDate: new Date(newEnd).toISOString() }),
-      });
-      await refetch();
-      setSelected(null);
-      setNewEnd("");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="relative">
       {/* Toolbar */}
@@ -202,10 +182,7 @@ export function GanttChart({
               {visibleTasks.map((t) => (
                 <div
                   key={t.id}
-                  onClick={() => {
-                    setSelected(t);
-                    setNewEnd(new Date(t.end).toISOString().slice(0, 10));
-                  }}
+                  onClick={() => setSelected(t)}
                   className="grid cursor-pointer grid-cols-[1fr_56px_70px_70px] items-center gap-1 border-b border-border px-3 text-xs hover:bg-muted"
                   style={{ height: ROW_H }}
                 >
@@ -319,10 +296,7 @@ export function GanttChart({
                         ? ` + ${t.weatherDelayDays} days it cannot work`
                         : ""
                     } · float ${t.floatDays}d`}
-                    onClick={() => {
-                      setSelected(t);
-                      setNewEnd(new Date(t.end).toISOString().slice(0, 10));
-                    }}
+                    onClick={() => setSelected(t)}
                     className="group absolute z-10 cursor-pointer overflow-hidden rounded"
                     style={{
                       left,
@@ -350,48 +324,14 @@ export function GanttChart({
         </div>
       </div>
 
-      {/* Task / delay panel */}
       {selected && (
-        <div className="absolute right-6 top-16 z-40 w-72 rounded-xl border border-border bg-white p-4 shadow-lg">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-sm font-semibold text-slate-900">{selected.name}</p>
-              <p className="text-xs text-slate-500">{selected.code} · {selected.phase}</p>
-            </div>
-            <button onClick={() => setSelected(null)} className="text-slate-400 hover:text-slate-700">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <dl className="mt-3 space-y-1 text-xs text-slate-600">
-            <div className="flex justify-between"><dt>Start</dt><dd>{formatDate(selected.start)}</dd></div>
-            <div className="flex justify-between"><dt>Finish</dt><dd>{formatDate(selected.end)}</dd></div>
-            <div className="flex justify-between"><dt>Duration</dt><dd>{selected.durationDays} days</dd></div>
-            {(selected.weatherDelayDays ?? 0) > 0 && (
-              <div className="flex justify-between text-amber-700">
-                <dt>Cannot work</dt>
-                <dd>{selected.weatherDelayDays} days</dd>
-              </div>
-            )}
-            <div className="flex justify-between"><dt>Float</dt><dd>{selected.floatDays} days</dd></div>
-            <div className="flex justify-between"><dt>Critical</dt><dd>{selected.isCritical ? "Yes" : "No"}</dd></div>
-          </dl>
-          {!selected.isMilestone && (
-            <div className="mt-4 border-t border-border pt-3">
-              <label className="text-xs font-medium text-slate-700">
-                Simulate delay — new finish date
-              </label>
-              <input
-                type="date"
-                value={newEnd}
-                onChange={(e) => setNewEnd(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
-              />
-              <Button onClick={applyDelay} disabled={busy} className="mt-2 w-full" size="sm">
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Apply & cascade"}
-              </Button>
-            </div>
-          )}
-        </div>
+        <TaskProgressPanel
+          key={selected.id}
+          projectId={projectId}
+          task={selected}
+          onClose={() => setSelected(null)}
+          onChanged={refetch}
+        />
       )}
     </div>
   );

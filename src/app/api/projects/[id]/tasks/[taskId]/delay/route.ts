@@ -23,7 +23,7 @@ export async function POST(
   try {
     const loaded = await loadNetwork(params.id);
     if (!loaded) return fail("Project not found", 404);
-    const { project, nodes, calendar, codeToId, tasks } = loaded;
+    const { project, nodes, calendar, codeToId, weatherByCode, tasks } = loaded;
 
     const delayed = tasks.find((t) => t.id === params.taskId);
     if (!delayed) return fail("Task not found", 404);
@@ -85,7 +85,10 @@ export async function POST(
               n,
               project.startDate,
               calendar,
-              milestoneCodes.has(n.taskId)
+              milestoneCodes.has(n.taskId),
+              // Taken back out: it was added for the solve only, and writing
+              // it back would grow the stored duration on every re-solve.
+              weatherByCode.get(n.taskId) ?? 0
             ),
           })
         ),

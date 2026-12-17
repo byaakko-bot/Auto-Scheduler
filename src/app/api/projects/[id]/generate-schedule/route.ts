@@ -9,6 +9,7 @@ import { overridesFrom, type RateOverrideMap } from "@/engine/productivity";
 import { raciForPhase } from "@/engine/raciAssigner";
 import { climateForCity, projectHolidays } from "@/engine/weather";
 import { titleCase } from "@/lib/utils";
+import { actualsByCode } from "@/lib/progressCarryOver";
 import type {
   BuildingType,
   ConstructionMethod,
@@ -205,6 +206,29 @@ export async function POST(
     const codeToTaskId: Record<string, string> = {};
     for (const t of schedule.tasks) codeToTaskId[t.code] = randomUUID();
 
+    // Regeneration replaces the plan, not the record of what happened. Read
+    // the reported progress before the rows holding it are deleted, so it can
+    // be carried onto the activities that survive into the new schedule.
+    //
+    // This covers the progress columns on Task. ProgressUpdate rows cascade
+    // away with their task and are NOT carried: nothing writes that table
+    // yet, so there is nothing to lose today, but a site-diary feature built
+    // on it would have to re-point those rows rather than rely on this.
+    const carried = actualsByCode(
+      await db.task.findMany({
+        where: { projectId: project.id },
+        select: {
+          code: true,
+          progressPct: true,
+          status: true,
+          actualStartDate: true,
+          actualEndDate: true,
+          remainingDurationDays: true,
+          actualQuantity: true,
+        },
+      })
+    );
+
     const partyMap = await ensureProjectParties(project.companyId, project.id);
 
     const raciRows = schedule.tasks.flatMap((t) =>
@@ -280,6 +304,8 @@ export async function POST(
           quantityUnit: t.quantityUnit ?? null,
           notes: t.durationBasis ?? null,
           sortOrder: t.sortOrder,
+          // Last, so a reported actual wins over the fresh row's defaults.
+          ...((carried.get(t.code) ?? {}) as Record<string, never>),
         })),
       }),
 

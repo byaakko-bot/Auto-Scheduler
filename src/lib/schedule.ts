@@ -1,6 +1,11 @@
 import { db } from "./prisma";
-import { buildCalendar, workingDayDate, type WorkingCalendar } from "@/engine/calendarEngine";
+import { buildCalendar, type WorkingCalendar } from "@/engine/calendarEngine";
 import type { DependencyType, ScheduleNode } from "@/engine/types";
+import {
+  persistablePatch,
+  toScheduleNodes,
+  type NetworkTaskRow,
+} from "@/engine/networkFromTasks";
 import { projectHolidays } from "@/engine/weather";
 
 export interface LoadedNetwork {
@@ -9,6 +14,8 @@ export interface LoadedNetwork {
   calendar: WorkingCalendar;
   /** Activity code -> task id, for writing results back. */
   codeToId: Map<string, string>;
+  /** Activity code -> stored weather allowance, to take back out on write. */
+  weatherByCode: Map<string, number>;
   tasks: Awaited<ReturnType<typeof db.task.findMany>>;
 }
 
@@ -58,60 +65,30 @@ export async function loadNetwork(
     });
   }
 
-  const nodes: ScheduleNode[] = tasks.map((t) => ({
-    taskId: t.code,
-    durationDays: t.durationDays,
-    predecessors: predecessorsOf.get(t.code) ?? [],
-    constraint:
-      t.constraintType && t.constraintDate
-        ? {
-            type: t.constraintType as never,
-            offset: 0, // resolved by the caller against the project calendar
-          }
-        : undefined,
-    es: 0,
-    ef: 0,
-    ls: 0,
-    lf: 0,
-    float: 0,
-    freeFloat: 0,
-    isCritical: false,
-    band: "NORMAL",
-  }));
+  const calendar = buildCalendar(project.workingDaysPerWeek, holidays, {
+    hoursPerDay: project.workingHoursPerDay,
+  });
+
+  // Rebuilding the network is pure and lives in the engine, so the stored
+  // constraint dates and weather allowances are put back the same way
+  // wherever a re-solve happens.
+  const nodes = toScheduleNodes(
+    tasks as unknown as NetworkTaskRow[],
+    predecessorsOf,
+    project.startDate,
+    calendar
+  );
 
   return {
     project,
     nodes,
-    calendar: buildCalendar(
-      project.workingDaysPerWeek,
-      holidays,
-      { hoursPerDay: project.workingHoursPerDay }
-    ),
+    calendar,
     codeToId: new Map(tasks.map((t) => [t.code, t.id])),
+    weatherByCode: new Map(
+      tasks.map((t) => [t.code, t.weatherDelayDays ?? 0])
+    ),
     tasks,
   };
 }
 
-/** Converts solved CPM offsets back into stored dates and float. */
-export function persistablePatch(
-  node: ScheduleNode,
-  projectStart: Date,
-  calendar: WorkingCalendar,
-  isMilestone: boolean
-) {
-  const plannedStartDate = workingDayDate(projectStart, node.es, calendar);
-  const endOffset = isMilestone ? node.es : Math.max(node.ef - 1, node.es);
-  return {
-    plannedStartDate,
-    plannedEndDate: workingDayDate(projectStart, endOffset, calendar),
-    durationDays: node.durationDays,
-    floatDays: node.float,
-    freeFloatDays: node.freeFloat,
-    isCritical: node.isCritical,
-    criticalityBand: node.band as never,
-    earlyStartOffset: node.es,
-    earlyFinishOffset: node.ef,
-    lateStartOffset: node.ls,
-    lateFinishOffset: node.lf,
-  };
-}
+export { persistablePatch };

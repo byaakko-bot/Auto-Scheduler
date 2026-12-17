@@ -183,6 +183,12 @@ export const updateTaskSchema = z.object({
   remainingDurationDays: z.number().int().nonnegative().optional().nullable(),
   // §26 — quantity installed to date, for physical progress.
   actualQuantity: z.number().nonnegative().optional().nullable(),
+  /**
+   * Why, in words. Task has no column for it: this reaches the audit entry,
+   * which is where the original wording survives and where a later "why are
+   * we late" has to look.
+   */
+  reason: z.string().max(500).optional(),
 });
 
 export const delayTaskSchema = z.object({
