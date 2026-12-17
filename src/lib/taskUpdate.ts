@@ -24,7 +24,16 @@ export function taskUpdateData(
   }
   // Set last, so a status the planner chose outright wins over the one
   // implied by the percentage.
-  if (input.status !== undefined) data.status = input.status;
+  if (input.status !== undefined) {
+    data.status = input.status;
+    // The reverse of the rule above, and for the same reason. A site report
+    // that says only "that's finished" gives a status and no percentage;
+    // storing COMPLETED against 0% leaves the activity reading as untouched
+    // everywhere the percentage is shown.
+    if (input.status === "COMPLETED" && input.progressPct === undefined) {
+      data.progressPct = 100;
+    }
+  }
 
   // Planned dates are plan, not record: they are only ever set, never cleared.
   if (input.plannedStartDate) {

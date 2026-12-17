@@ -65,4 +65,25 @@ describe("building the patch for a progress update", () => {
     expect(data).not.toHaveProperty("reason");
     expect(data.progressPct).toBe(10);
   });
+
+  describe("completion and percentage stay in step", () => {
+    it("records a completed activity as 100%", () => {
+      // The reverse rule already existed: 100% implies COMPLETED. Without
+      // this one a site report saying only "that's finished" stored COMPLETED
+      // against 0% complete, which reads as untouched everywhere it is shown.
+      expect(taskUpdateData({ status: "COMPLETED" }).progressPct).toBe(100);
+    });
+
+    it("does not overwrite a percentage that was actually reported", () => {
+      expect(
+        taskUpdateData({ status: "COMPLETED", progressPct: 95 }).progressPct
+      ).toBe(95);
+    });
+
+    it("leaves other statuses to report their own percentage", () => {
+      expect(taskUpdateData({ status: "ON_HOLD" })).not.toHaveProperty(
+        "progressPct"
+      );
+    });
+  });
 });
