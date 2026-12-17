@@ -39,8 +39,9 @@ interface DelayImpact {
   delayAppliedDays?: number;
   projectImpactDays?: number;
   absorbedByFloatDays?: number;
-  affectedCount?: number;
-  criticalAffectedCount?: number;
+  affectedActivities?: number;
+  criticalActivitiesAffected?: number;
+  criticalPathChanged?: boolean;
 }
 
 export default function TaskProgressPanel({
@@ -120,9 +121,9 @@ export default function TaskProgressPanel({
       );
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error ?? "Could not apply the delay");
-      // The route reports what the slip cost. Throwing it away was why a
-      // planner could never see how much of it the float absorbed.
-      setImpact(body as DelayImpact);
+      // The route reports what the slip cost, under `impact`. Throwing it
+      // away was why a planner could never see how much the float absorbed.
+      setImpact((body?.impact ?? null) as DelayImpact | null);
       setNewEnd("");
       await onChanged();
     } catch (e) {
@@ -337,11 +338,16 @@ export default function TaskProgressPanel({
                 <div className="flex justify-between">
                   <dt>Activities affected</dt>
                   <dd>
-                    {impact.affectedCount ?? 0}
-                    {(impact.criticalAffectedCount ?? 0) > 0 &&
-                      ` (${impact.criticalAffectedCount} critical)`}
+                    {impact.affectedActivities ?? 0}
+                    {(impact.criticalActivitiesAffected ?? 0) > 0 &&
+                      ` (${impact.criticalActivitiesAffected} critical)`}
                   </dd>
                 </div>
+                {impact.criticalPathChanged && (
+                  <p className="pt-0.5 font-medium text-amber-700">
+                    The critical path has moved.
+                  </p>
+                )}
               </dl>
             )}
           </div>
