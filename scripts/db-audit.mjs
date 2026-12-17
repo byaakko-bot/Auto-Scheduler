@@ -1,8 +1,11 @@
 /**
- * TEMPORARY, READ-ONLY. Prints what `_prisma_migrations` holds, from inside
- * the Vercel build, where the credentials already live. Writes nothing and
- * never fails the build: `migrate status` exits non-zero whenever anything
- * is pending, which is the normal case here and not an error.
+ * TEMPORARY. Applies pending migrations and reports the history, from inside
+ * the build where the credentials already are.
+ *
+ * Always exits 0. A failure here must not fail the build on this branch: the
+ * point is to find out what happens, and a blocked build hides the answer.
+ * That is only acceptable because this branch is never merged - on main a
+ * migration failure SHOULD stop the deploy.
  *
  * Delete this and its branch once the history is understood.
  */
@@ -17,15 +20,16 @@ if (!chosen) {
   process.exit(0);
 }
 
-console.log(`[audit] reading migration history via ${source}`);
-console.log(`[audit] pooled endpoint: ${/-pooler\./.test(chosen)}`);
-console.log("[audit] ---------- prisma migrate status ----------");
+const env = { ...process.env, DIRECT_URL: chosen };
+const run = (label, args) => {
+  console.log(`[audit] ---------- ${label} ----------`);
+  const r = spawnSync("npx", ["prisma", ...args], { stdio: "inherit", env });
+  console.log(`[audit] ${label} exit code: ${r.status}`);
+};
 
-spawnSync("npx", ["prisma", "migrate", "status"], {
-  stdio: "inherit",
-  env: { ...process.env, DIRECT_URL: chosen },
-});
-
+console.log(`[audit] via ${source}, pooled=${/-pooler\./.test(chosen)}`);
+run("before", ["migrate", "status"]);
+run("deploy", ["migrate", "deploy"]);
+run("after", ["migrate", "status"]);
 console.log("[audit] ---------- end ----------");
-// Always succeed: this is a report, not a gate.
 process.exit(0);
