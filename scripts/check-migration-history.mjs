@@ -17,33 +17,56 @@
  */
 
 import { readdirSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { PrismaClient } from "@prisma/client";
 
 const RISKY = "20261215120000_per_location_nullable";
 
-function ask(prompt) {
+/**
+ * Reads a line without echoing it. Raw mode delivers a paste as one chunk
+ * rather than a character at a time, so chunks are handled, not just keys.
+ */
+function askHidden(prompt) {
   return new Promise((resolve) => {
-    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    // Hide what is typed.
-    const onData = (c) => {
-      const s = c.toString();
-      if (s === "\n" || s === "\r" || s === "\u0004") process.stdin.removeListener("data", onData);
-      else process.stdout.write("\u001b[2K\u001b[200D" + prompt);
-    };
-    process.stdout.write(prompt);
-    process.stdin.on("data", onData);
-    rl.question("", (a) => {
-      rl.close();
+    process.stdout.write(prompt + "\n> ");
+    const stdin = process.stdin;
+    if (!stdin.isTTY) {
+      console.error("\nNot a terminal; set CHECK_DATABASE_URL instead.");
+      process.exit(1);
+    }
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+    let buf = "";
+    const done = () => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.removeListener("data", onData);
       process.stdout.write("\n");
-      resolve(a.trim());
-    });
+      resolve(buf.trim());
+    };
+    const onData = (chunk) => {
+      if (chunk === "\u0003") {
+        process.stdout.write("\n");
+        process.exit(130);
+      }
+      const brk = chunk.search(/[\r\n]/);
+      if (brk >= 0) {
+        buf += chunk.slice(0, brk);
+        return done();
+      }
+      if (chunk === "\u007f") {
+        buf = buf.slice(0, -1);
+        return;
+      }
+      buf += chunk;
+    };
+    stdin.on("data", onData);
   });
 }
 
 const url =
   process.env.CHECK_DATABASE_URL?.trim() ||
-  (await ask("Paste the connection string (hidden), then press Return: "));
+  (await askHidden("Paste the PRODUCTION connection string and press Return. Nothing is echoed."));
 
 if (!url) {
   console.error("\nNo connection string given. Nothing done.");
