@@ -149,6 +149,21 @@ enum ProcurementStatus {
   CANCELLED
 }
 
+/// Why an activity lost time. Mirrors CAUSE_VALUES in src/lib/ai/progressSchema.ts,
+/// which is what the report reader returns and what the drawer offers; a test
+/// pins the two lists together so neither can gain a value the other lacks.
+enum DelayCause {
+  WEATHER
+  SUBCONTRACTOR
+  MATERIALS
+  EQUIPMENT
+  DESIGN
+  ACCESS
+  LABOUR
+  OTHER
+}
+
+
 // ─── USERS & COMPANIES ────────────────────────────────────────────
 
 model User {
@@ -651,6 +666,12 @@ model ProgressUpdate {
   user        User     @relation(fields: [userId], references: [id])
   date        DateTime
   progressPct Float
+  /// Why time was lost, when this update reports a delay. Null on an ordinary
+  /// progress report, which has no cause because nothing went wrong. Typed
+  /// rather than free text so "how many days did materials cost us" is a
+  /// query, not a reading exercise - AuditLog.reason keeps the planner's own
+  /// wording, but only this can be grouped and counted.
+  cause       DelayCause?
   notes       String?
   photoUrls   String[]
   createdAt   DateTime @default(now())
