@@ -39,7 +39,7 @@ export async function PATCH(
             actualQuantity: before.actualQuantity,
           }),
           newValue: JSON.stringify(data),
-          reason: "Progress update",
+          reason: input.reason ?? "Progress update",
         },
       });
     }

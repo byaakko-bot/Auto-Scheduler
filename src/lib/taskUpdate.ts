@@ -51,5 +51,9 @@ export function taskUpdateData(
     data.actualQuantity = input.actualQuantity;
   }
 
+  // `reason` is deliberately absent: there is no column for it, and Prisma
+  // would reject the write. It belongs to the audit entry, which the route
+  // writes separately.
+
   return data;
 }

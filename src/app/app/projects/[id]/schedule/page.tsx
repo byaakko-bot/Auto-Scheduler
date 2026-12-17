@@ -8,6 +8,7 @@ import {
   type FitSummary,
 } from "@/components/app/ScheduleFitSummary";
 import ExportButtons from "@/components/app/ExportButtons";
+import SiteReport from "@/components/app/SiteReport";
 import { titleCase } from "@/lib/utils";
 import type { DependencyType } from "@/engine/types";
 
@@ -94,6 +95,7 @@ export default async function SchedulePage({
           <GenerateScheduleButton projectId={params.id} />
         </div>
       </div>
+      <SiteReport projectId={params.id} />
       {fit ? (
         <div className="px-8 pt-4">
           <ScheduleFitSummary

@@ -57,4 +57,12 @@ describe("building the patch for a progress update", () => {
       expect(data.actualStartDate).toBeInstanceOf(Date);
     });
   });
+
+  it("keeps the reason out of the columns, since there is none for it", () => {
+    // Task has no reason column; Prisma would reject the write. It belongs
+    // to the audit entry, which the route writes separately.
+    const data = taskUpdateData({ progressPct: 10, reason: "Rebar crew absent" });
+    expect(data).not.toHaveProperty("reason");
+    expect(data.progressPct).toBe(10);
+  });
 });
