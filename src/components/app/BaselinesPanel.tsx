@@ -62,6 +62,34 @@ export default function BaselinesPanel({ projectId }: { projectId: string }) {
     }
   };
 
+  const setApproval = async (id: string, approve: boolean) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`${url}/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approve }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          body?.error ??
+            (approve
+              ? "Could not approve the baseline"
+              : "Could not withdraw the approval")
+        );
+      }
+      await reload();
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : "Could not change the approval"
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const showVariance = async (id: string) => {
     if (open === id) {
       setOpen(null);
@@ -93,7 +121,7 @@ export default function BaselinesPanel({ projectId }: { projectId: string }) {
         <div className="space-y-3">
           <Empty
             title="No baseline yet"
-            hint="A baseline freezes the programme as it stands. Until one exists the schedule can drift without anything registering as slippage — Why late has nothing to compare against."
+            hint="A baseline freezes the programme as it stands. Until one exists the schedule can drift without anything registering as slippage. Capture one, then approve it — Why late measures against the approved baseline."
           />
           <button
             type="button"
@@ -138,9 +166,23 @@ export default function BaselinesPanel({ projectId }: { projectId: string }) {
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide text-slate-600">
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide ${
+                        b.status === "APPROVED"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
                       {b.status}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setApproval(b.id, b.status !== "APPROVED")}
+                      disabled={busy}
+                      className="text-xs font-medium text-blue-700 underline disabled:opacity-50"
+                    >
+                      {b.status === "APPROVED" ? "Withdraw" : "Approve"}
+                    </button>
                     <button
                       type="button"
                       onClick={() => showVariance(b.id)}
